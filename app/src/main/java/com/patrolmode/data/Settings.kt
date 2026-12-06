@@ -56,6 +56,37 @@ class Settings(context: Context) {
         get() = p.getBoolean("prayerAlerts", true)
         set(v) = p.edit().putBoolean("prayerAlerts", v).apply()
 
+    /** Recommended pressures (PSI) from the sticker on the driver's door frame. */
+    var tireFront: Float
+        get() = p.getFloat("tireFront", 0f)
+        set(v) = p.edit().putFloat("tireFront", v).apply()
+
+    var tireRear: Float
+        get() = p.getFloat("tireRear", 0f)
+        set(v) = p.edit().putFloat("tireRear", v).apply()
+
+    /** Show bar instead of PSI. */
+    var tireUnitBar: Boolean
+        get() = p.getBoolean("tireBar", false)
+        set(v) = p.edit().putBoolean("tireBar", v).apply()
+
+    /** Tyres deliberately lowered for sand: no low-pressure warnings, but warn on speed. */
+    var sandMode: Boolean
+        get() = p.getBoolean("sandMode", false)
+        set(v) = p.edit().putBoolean("sandMode", v).apply()
+
+    var tirePid: com.patrolmode.obd.TireConfig
+        get() = com.patrolmode.obd.TireConfig(
+            header = p.getString("tpmsHeader", "")!!,
+            command = p.getString("tpmsCommand", "")!!,
+            bytes = p.getString("tpmsBytes", "0,1,2,3")!!.split(",").mapNotNull { it.trim().toIntOrNull() }.let { if (it.size == 4) it else listOf(0, 1, 2, 3) },
+            scale = p.getFloat("tpmsScale", 1f).toDouble(),
+            offset = p.getFloat("tpmsOffset", 0f).toDouble(),
+        )
+        set(v) = p.edit().putString("tpmsHeader", v.header).putString("tpmsCommand", v.command)
+            .putString("tpmsBytes", v.bytes.joinToString(",")).putFloat("tpmsScale", v.scale.toFloat())
+            .putFloat("tpmsOffset", v.offset.toFloat()).apply()
+
     var voiceAlerts: Boolean
         get() = p.getBoolean("voice", true)
         set(v) = p.edit().putBoolean("voice", v).apply()

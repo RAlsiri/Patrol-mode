@@ -14,6 +14,38 @@ data class Alert(
  * for a Y62 in Gulf heat; normal coolant is roughly 85–100 °C.
  */
 object Rules {
+    private val wheelEn = listOf("front-left", "front-right", "rear-left", "rear-right")
+    private val wheelAr = listOf("الأمامي اليسار", "الأمامي اليمين", "الخلفي اليسار", "الخلفي اليمين")
+
+    fun psiText(psi: Double, bar: Boolean) = if (bar) "%.1f bar".format(psi * 0.0689476) else "${psi.toInt()} PSI"
+
+    /** Tyre warnings against the door-sticker pressures (0 = not set: assume 35 PSI). */
+    fun tires(d: CarData, front: Float, rear: Float, sand: Boolean, bar: Boolean): List<Alert> {
+        val t = d.tires ?: return emptyList()
+        val out = mutableListOf<Alert>()
+        if (sand) {
+            if ((d.speed ?: 0.0) > 80) out += Alert("sand", Severity.WATCH,
+                "Sand pressure: keep under 80 km/h and re-inflate before the highway.",
+                "هوا التواير منزّل للرمل: لا تزيد عن 80، وعبّيها قبل الشارع.")
+            return out
+        }
+        t.forEachIndexed { i, p ->
+            p ?: return@forEachIndexed
+            val target = (if (i < 2) front else rear).toDouble().takeIf { it > 0 } ?: 35.0
+            when {
+                p < target * 0.75 -> out += Alert("tire$i", Severity.STOP,
+                    "Tyre ${wheelEn[i]} very low: ${psiText(p, bar)}. Slow down and stop safely to check it.",
+                    "التاير ${wheelAr[i]} ناقص هوا وايد: ${psiText(p, bar)}. خفّف ووقّف بأمان شيّك عليه.")
+                p < target - 4 -> out += Alert("tire$i", Severity.WATCH,
+                    "Tyre ${wheelEn[i]} low: ${psiText(p, bar)} (should be ${psiText(target, bar)}).",
+                    "التاير ${wheelAr[i]} ناقص هوا: ${psiText(p, bar)} (المفروض ${psiText(target, bar)}).")
+                p > target + 8 -> out += Alert("tire$i", Severity.WATCH,
+                    "Tyre ${wheelEn[i]} high: ${psiText(p, bar)}.", "التاير ${wheelAr[i]} هواه زايد: ${psiText(p, bar)}.")
+            }
+        }
+        return out
+    }
+
     fun check(d: CarData, speedLimit: Int): List<Alert> {
         val out = mutableListOf<Alert>()
         val running = (d.rpm ?: 0.0) > 400

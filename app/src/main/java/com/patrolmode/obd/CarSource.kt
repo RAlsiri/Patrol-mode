@@ -28,6 +28,21 @@ data class CustomPid(
     val enabled: Boolean get() = command.isNotBlank()
 }
 
+/**
+ * Nissan TPMS request (tyre pressure, from the body computer). Not published by Nissan,
+ * so it is configured after finding it in the car with the Lab.
+ * psi = reply byte * [scale] + [offset]; [bytes] are the reply positions for FL, FR, RL, RR.
+ */
+data class TireConfig(
+    val header: String = "",
+    val command: String = "",
+    val bytes: List<Int> = listOf(0, 1, 2, 3),
+    val scale: Double = 1.0,
+    val offset: Double = 0.0,
+) {
+    val enabled: Boolean get() = header.isNotBlank() && command.isNotBlank()
+}
+
 interface CarSource {
     val label: String
     suspend fun start()
@@ -46,6 +61,7 @@ interface CarSource {
 class RealCarSource(
     private val elm: Elm327,
     private val atfPid: CustomPid,
+    private val tirePid: TireConfig = TireConfig(),
 ) : CarSource {
     override val label = "OBD"
     private var tick = 0
@@ -75,9 +91,16 @@ class RealCarSource(
             stftB2 = if (slow) elm.read(Pid.STFT_B2) else null,
             ltftB2 = if (slow) elm.read(Pid.LTFT_B2) else null,
             atf = if (slow && atfPid.enabled) readAtf() else null,
+            tires = if (tick % 25 == 1 && tirePid.enabled) readTires() else null,
             milOn = if (slow) elm.milOn() else null,
         )
     }
+
+    private suspend fun readTires(): List<Double?>? = try {
+        val raw = elm.raw(tirePid.header, tirePid.command)
+        val bytes = ObdParser.lines(raw).flatMap { ObdParser.hexBytes(it.replace(Regex("^[0-9A-F]:"), "")) }
+        tirePid.bytes.map { i -> bytes.getOrNull(i)?.let { it * tirePid.scale + tirePid.offset } }
+    } catch (e: Exception) { null }
 
     private suspend fun readAtf(): Double? = try {
         val raw = elm.raw(atfPid.header, atfPid.command)
@@ -125,6 +148,8 @@ class DemoCarSource : CarSource {
             stftB1 = Random.nextDouble(-3.0, 3.0), ltftB1 = 2.3,
             stftB2 = Random.nextDouble(-3.0, 3.0), ltftB2 = 9.4,
             milOn = !cleared,
+            // Rear-right is low to show the warning in the demo.
+            tires = listOf(35.0, 35.0, 34.0, 27.0),
         )
     }
 

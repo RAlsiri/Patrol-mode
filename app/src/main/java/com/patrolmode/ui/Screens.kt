@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import com.patrolmode.CarViewModel
 import com.patrolmode.Conn
 import com.patrolmode.data.ClaudeReport
+import com.patrolmode.data.Rules
 import com.patrolmode.data.DtcLibrary
 import com.patrolmode.data.Severity
 import com.patrolmode.obd.CustomPid
@@ -135,6 +136,7 @@ fun DashboardScreen(vm: CarViewModel) {
             { ArcGauge(tr("Engine temp", "حرارة المحرك"), d?.coolant, "°C", 40.0, 130.0, it, warn = 103.0, danger = 110.0) },
             { ArcGauge(tr("Gearbox temp", "حرارة الجير"), d?.atf, "°C", 40.0, 140.0, it, warn = 105.0, danger = 120.0) },
         )
+        TiresCard(vm)
         Grid2(
             { Stat(tr("Battery", "البطارية"), d?.voltage?.let { "%.1f V".format(it) } ?: "--", it) },
             { Stat(tr("Fuel", "البترول"), d?.fuelLevel?.let { "${it.roundToInt()}%" } ?: "--", it) },
@@ -424,6 +426,7 @@ fun DesertScreen(vm: CarViewModel, requestLocation: (() -> Unit) -> Unit) {
             { Stat(tr("Oil temp", "حرارة الزيت"), d?.oil?.let { "${it.roundToInt()}°C" } ?: "--", it) },
             { Stat(tr("Engine load", "حمل المحرك"), d?.load?.let { "${it.roundToInt()}%" } ?: "--", it) },
         )
+        TiresCard(vm, desert = true)
         BackToStartCard(vm, requestLocation)
         SectionTitle(tr("Before the dunes", "قبل لا تطلع البر"))
         listOf(
@@ -608,7 +611,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save (reconnect to apply)", "حفظ (أعد الاتصال للتطبيق)")) }
 
         Spacer(Modifier.height(20.dp))
-        Text("Patrol Mode 0.5.0", color = Palette.dim, fontSize = 12.sp)
+        Text("Patrol Mode 0.6.0", color = Palette.dim, fontSize = 12.sp)
     }
 
     if (showPicker) {
@@ -757,7 +760,8 @@ private fun LabTool(vm: CarViewModel) {
                 "1) والمكينة باردة: اضغط افحص.  2) سوق 20 دقيقة واضغط افحص مرة ثانية.  3) اضغط نسخ وارسل النتيجة لـClaude."),
                 color = Palette.text, fontSize = 13.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = vm::labScanTransmission, modifier = Modifier.weight(1f)) { Text(tr("Scan", "افحص")) }
+                Button(onClick = vm::labScanTransmission, modifier = Modifier.weight(1f)) { Text(tr("Scan gearbox", "افحص الجير")) }
+                Button(onClick = vm::labScanTires, modifier = Modifier.weight(1f)) { Text(tr("Scan tyres", "افحص التواير")) }
                 OutlinedButton(onClick = {
                     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     cm.setPrimaryClip(android.content.ClipData.newPlainText("Patrol lab", log))
@@ -809,6 +813,99 @@ private fun FixGuide(code: String, info: com.patrolmode.data.DtcInfo, startOpen:
             line(tr("AED %,d – %,d".format(g.costMin, g.costMax), "%,d – %,d درهم".format(g.costMin, g.costMax)))
             line(tr("Rough range, from a simple fix at a workshop to the dealer. Always get a quote.",
                 "تقدير تقريبي، من أبسط تصليح في الكراج لين الوكالة. خذ تسعيرة قبل لا تصلّح."), Palette.dim)
+        }
+    }
+}
+
+/** Tyre pressures (top view of the car) with PSI / bar, door-sticker targets and sand mode. */
+@Composable
+fun TiresCard(vm: CarViewModel, desert: Boolean = false) {
+    val d by vm.data.collectAsState()
+    val s = vm.settings
+    var bar by remember { mutableStateOf(s.tireUnitBar) }
+    var sand by remember { mutableStateOf(s.sandMode) }
+    var editing by remember { mutableStateOf(false) }
+    var front by remember { mutableStateOf(if (s.tireFront > 0) s.tireFront.toInt().toString() else "") }
+    var rear by remember { mutableStateOf(if (s.tireRear > 0) s.tireRear.toInt().toString() else "") }
+    val t = d?.tires
+
+    fun target(i: Int) = ((if (i < 2) s.tireFront else s.tireRear).toDouble().takeIf { it > 0 } ?: 35.0)
+    fun color(i: Int, p: Double?) = when {
+        p == null -> Palette.dim
+        sand -> Palette.gold
+        p < target(i) * 0.75 -> Palette.stop
+        p < target(i) - 4 || p > target(i) + 8 -> Palette.watch
+        else -> Palette.ok
+    }
+    fun text(p: Double?) = p?.let { if (bar) "%.1f".format(it * 0.0689476) else "${it.toInt()}" } ?: "--"
+
+    SectionTitle(tr("Tyre pressure", "هوا التواير"))
+    Card(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("Unit", "الوحدة"), color = Palette.dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                listOf(false to "PSI", true to "bar").forEach { (isBar, label) ->
+                    Text(label, color = if (bar == isBar) Palette.bg else Palette.text, fontSize = 14.sp,
+                        modifier = Modifier.padding(start = 6.dp)
+                            .background(if (bar == isBar) Palette.gold else Palette.track, RoundedCornerShape(8.dp))
+                            .clickable { bar = isBar; s.tireUnitBar = isBar }
+                            .padding(horizontal = 14.dp, vertical = 6.dp))
+                }
+            }
+            // Top view: front at the top.
+            Text(tr("▲ Front", "▲ قدّام"), color = Palette.dim, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+            for (row in 0..1) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    for (side in 0..1) {
+                        val i = row * 2 + side
+                        val p = t?.getOrNull(i)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)
+                            .background(color(i, p).copy(alpha = 0.15f), RoundedCornerShape(12.dp)).padding(10.dp)) {
+                            Text(text(p), color = color(i, p), fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                            Text(if (bar) "bar" else "PSI", color = Palette.dim, fontSize = 12.sp)
+                        }
+                        if (side == 0) {
+                            Spacer(Modifier.width(10.dp))
+                            Text("🚙", fontSize = 34.sp, modifier = Modifier.rotate(-90f))
+                            Spacer(Modifier.width(10.dp))
+                        }
+                    }
+                }
+            }
+            if (t == null) {
+                Text(tr("Waiting for tyre sensor data. If your Patrol has tyre sensors (TPMS), we will find them in the car with the Lab.",
+                    "ننتظر بيانات حساسات التواير. لو الباترول فيه حساسات تواير (TPMS)، بنحصّلها في السيارة بالمختبر."),
+                    color = Palette.dim, fontSize = 12.sp)
+            }
+            val f = s.tireFront; val r = s.tireRear
+            Text(
+                if (f > 0 && r > 0) tr("Recommended: front ${Rules.psiText(f.toDouble(), bar)}, rear ${Rules.psiText(r.toDouble(), bar)}",
+                    "المفروض: قدّام ${Rules.psiText(f.toDouble(), bar)}، ورا ${Rules.psiText(r.toDouble(), bar)}")
+                else tr("Set the recommended pressure from the sticker on the driver's door frame.", "حط الهوا المطلوب من الملصق اللي على باب السايق."),
+                color = Palette.text, fontSize = 13.sp,
+            )
+            TextButton(onClick = { editing = !editing }) { Text(tr("Set recommended pressure", "حط الهوا المطلوب")) }
+            if (editing) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(front, { front = it.filter(Char::isDigit) }, label = { Text(tr("Front PSI", "قدّام PSI")) }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                    OutlinedTextField(rear, { rear = it.filter(Char::isDigit) }, label = { Text(tr("Rear PSI", "ورا PSI")) }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        front.toFloatOrNull()?.let { s.tireFront = it }; rear.toFloatOrNull()?.let { s.tireRear = it }; editing = false
+                    }) { Text(tr("Save", "حفظ")) }
+                }
+            }
+            if (desert || sand) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(tr("Sand mode (tyres lowered)", "وضع الرمل (الهوا منزّل)"), color = Palette.text, fontSize = 15.sp)
+                        Text(tr("No low-pressure warnings; warns above 80 km/h", "بدون تنبيه نقص الهوا؛ ينبّهك لو زدت عن 80"), color = Palette.dim, fontSize = 12.sp)
+                    }
+                    Switch(checked = sand, onCheckedChange = { sand = it; s.sandMode = it })
+                }
+                if (sand) Text(tr("Remember to turn this off after you re-inflate.", "لا تنسى تبنّد هالوضع بعد ما تعبّي التواير."), color = Palette.watch, fontSize = 12.sp)
+            }
         }
     }
 }

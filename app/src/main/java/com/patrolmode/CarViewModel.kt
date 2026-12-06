@@ -257,7 +257,7 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
             _conn.value = Conn.Failed(if (_arabic.value) "اختر جهاز OBD من الإعدادات أولاً" else "Choose your OBD adapter in Settings first")
             return
         }
-        start(RealCarSource(Elm327(BluetoothTransport(addr)), settings.atfPid))
+        start(RealCarSource(Elm327(BluetoothTransport(addr)), settings.atfPid, settings.tirePid))
     }
 
     fun disconnect() {
@@ -319,6 +319,7 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
             voltage = n.voltage ?: o.voltage, ambient = n.ambient ?: o.ambient,
             stftB1 = n.stftB1 ?: o.stftB1, ltftB1 = n.ltftB1 ?: o.ltftB1,
             stftB2 = n.stftB2 ?: o.stftB2, ltftB2 = n.ltftB2 ?: o.ltftB2,
+            tires = n.tires ?: o.tires,
             milOn = n.milOn ?: o.milOn,
         )
     }
@@ -340,7 +341,7 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun evaluate() {
         val d = _data.value ?: return
-        val list = Rules.check(d, settings.speedLimit)
+        val list = Rules.check(d, settings.speedLimit) + Rules.tires(d, settings.tireFront, settings.tireRear, settings.sandMode, settings.tireUnitBar)
         _alerts.value = list
         val now = System.currentTimeMillis()
         list.forEach { a ->
@@ -467,6 +468,20 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
                 log("$h $c → ${r.replace("\r", " ").trim()}")
             }
             log("=== done ===")
+        }
+    }
+
+    /** Tries likely Nissan body-computer (TPMS) requests and logs replies, to find tyre pressures. */
+    fun labScanTires() {
+        val s = source ?: return log("Not connected")
+        viewModelScope.launch {
+            log("=== Scan TPMS  ${java.util.Date()} ===")
+            for (h in listOf("765", "745", "74D", "743", "742", "797")) for (c in listOf("2101", "2102", "2103", "2104", "2130", "221901")) {
+                val r = adapterLock.withLock { s.raw(h, c) } ?: run { log("Demo mode: connect the real adapter"); return@launch }
+                val clean = r.replace("\r", " ").trim()
+                if (!clean.contains("NO DATA") && !clean.startsWith("ERROR")) log("$h $c → $clean")
+            }
+            log("=== done (only replies shown) ===")
         }
     }
 

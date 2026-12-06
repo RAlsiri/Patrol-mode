@@ -34,6 +34,8 @@ data class CarData(
     val intake: Double? = null,
     val oil: Double? = null,
     val atf: Double? = null,
+    /** Tyre pressures in PSI: front-left, front-right, rear-left, rear-right. */
+    val tires: List<Double?>? = null,
     val load: Double? = null,
     val throttle: Double? = null,
     val maf: Double? = null,
