@@ -8,7 +8,6 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
@@ -51,11 +50,17 @@ import com.patrolmode.ui.tr
 
 class MainActivity : ComponentActivity() {
 
-    private val vm: CarViewModel by viewModels()
+    /** App-wide view model: the car connection survives the screen turning off. */
+    private val vm: CarViewModel by lazy {
+        androidx.lifecycle.ViewModelProvider(
+            application as PatrolApp,
+            androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.getInstance(application),
+        )[CarViewModel::class.java]
+    }
     private var pendingBtAction: (() -> Unit)? = null
 
-    private val btPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) pendingBtAction?.invoke()
+    private val btPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        if (r[Manifest.permission.BLUETOOTH_CONNECT] == true) pendingBtAction?.invoke()
         pendingBtAction = null
     }
 
@@ -85,7 +90,10 @@ class MainActivity : ComponentActivity() {
             action()
         } else {
             pendingBtAction = action
-            btPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
+            val perms = mutableListOf(Manifest.permission.BLUETOOTH_CONNECT)
+            // Alerts over Maps/Waze and with the screen off need notifications (Android 13+).
+            if (Build.VERSION.SDK_INT >= 33) perms += Manifest.permission.POST_NOTIFICATIONS
+            btPermission.launch(perms.toTypedArray())
         }
     }
 
@@ -93,6 +101,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Phone is mounted in the car: keep the screen on while the app is open.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        // Reconnect to the saved adapter automatically when the app opens.
+        if (savedInstanceState == null && vm.settings.adapterAddress != null) withBluetooth { vm.autoConnect() }
 
         setContent {
             val arabic by vm.arabic.collectAsState()

@@ -18,6 +18,11 @@ using an **OBDLink MX+** Bluetooth adapter. Arabic and English.
 - **Trip:** distance, fuel used, cost in AED, average L/100km, max temps
 - **Official petrol price:** updated automatically each month from ADNOC (UAE Fuel Price Committee), pick Super 98 / Special 95 / E-Plus 91
 - **Service tracker:** oil, filters, ATF, diffs, coolant, plugs, with editable intervals
+- **Works in the background:** keeps scanning and alerting with the screen off or over Maps/Waze (heads-up notifications); reconnects automatically
+- **Music:** big play/pause/next/volume buttons for any music app
+- **Driving lock:** settings are locked while the car is moving
+- **Trip log:** saved trips with cost and monthly fuel spend
+- **Lab:** in-car tool to find Nissan-specific data such as gearbox temperature
 - **Demo mode:** try everything without the adapter
 
 The app only **reads** from the car. The only command that changes anything is "Clear codes", which asks for confirmation.
@@ -45,7 +50,5 @@ Requires JDK 17+ and the Android SDK (platform 35).
 APK: `app/build/outputs/apk/debug/app-debug.apk`
 
 ## Roadmap
-- Background service (alerts with the screen off)
-- Prayer times (UAE method)
-- Find gearbox temperature request on the car
+- Find gearbox temperature request on the car (use Settings → Lab)
 - Optional automatic AI diagnosis

@@ -217,7 +217,38 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
         _services.value = settings.serviceItems()
     }
 
-    fun resetTrip() { _trip.value = Trip() }
+    private val _savedTrips = MutableStateFlow(settings.savedTrips())
+    val savedTrips: StateFlow<List<com.patrolmode.data.SavedTrip>> = _savedTrips.asStateFlow()
+
+    /** Saves the current trip to the log (if it is more than a short hop) and starts a new one. */
+    fun resetTrip() {
+        val t = _trip.value
+        if (t.km >= 0.5) {
+            val list = (_savedTrips.value + com.patrolmode.data.SavedTrip(
+                t.startedAt, System.currentTimeMillis(), t.km, t.litres, t.litres * _fuelPrice.value, t.maxSpeed,
+            )).takeLast(30)
+            _savedTrips.value = list
+            settings.saveTrips(list)
+        }
+        _trip.value = Trip()
+    }
+
+    private var reconnectTries = 0
+
+    /** If the adapter drops (car switched off and on, weak Bluetooth), try again for about 5 minutes. */
+    private fun scheduleReconnect(failed: CarSource) {
+        if (failed !is RealCarSource || reconnectTries >= 20) return
+        reconnectTries++
+        viewModelScope.launch {
+            delay(15_000)
+            if (_conn.value is Conn.Failed && source === failed) connectAdapter()
+        }
+    }
+
+    /** Called when the app opens: connect straight away if an adapter was chosen before. */
+    fun autoConnect() {
+        if (settings.adapterAddress != null && _conn.value == Conn.Off) connectAdapter()
+    }
 
     fun connectDemo() = start(DemoCarSource())
 
@@ -230,6 +261,7 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun disconnect() {
+        DriveService.stop(getApplication())
         loop?.cancel()
         source?.stop()
         source = null
@@ -244,6 +276,9 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 s.start()
                 _conn.value = Conn.On(s.label)
+                reconnectTries = 0
+                if (s is RealCarSource) DriveService.start(getApplication(),
+                    if (_arabic.value) "متصل بالسيارة – التنبيهات شغّالة" else "Connected to car – alerts active")
                 adapterLock.withLock { s.odometer() }?.let { km ->
                     if (km > 0) { setOdometer(km.toInt()); _odometerFromCar.value = true }
                 }
@@ -266,7 +301,9 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (e: Exception) {
                 s.stop()
+                DriveService.stop(getApplication())
                 _conn.value = Conn.Failed(e.message ?: e.javaClass.simpleName)
+                scheduleReconnect(s)
             }
         }
     }
@@ -311,6 +348,8 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
             if (now - (lastSpoken[a.id] ?: 0) > gap) {
                 lastSpoken[a.id] = now
                 speak(if (_arabic.value) a.ar else a.en)
+                if (a.severity == Severity.STOP) DriveService.alert(getApplication(),
+                    if (_arabic.value) "⛔ وقّف بأمان" else "⛔ Stop safely", if (_arabic.value) a.ar else a.en)
             }
         }
     }
@@ -327,10 +366,10 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
         if (new.isNotEmpty()) {
             val ar = _arabic.value
             val first = DtcLibrary.lookup(new.first())
-            speak(
-                if (ar) "تنبيه: كود عطل جديد ${new.first()}. ${first.ar}"
+            val msg = if (ar) "تنبيه: كود عطل جديد ${new.first()}. ${first.ar}"
                 else "Warning: new fault code ${new.first()}. ${first.en}"
-            )
+            speak(msg)
+            DriveService.alert(getApplication(), if (ar) "⚠️ كود عطل جديد" else "⚠️ New fault code", msg)
         }
     }
 
@@ -392,6 +431,46 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
             onDone(ok)
         }
     }
+
+    /* ---------- Lab: find Nissan-specific data (gearbox temperature) in the car ---------- */
+
+    private val _labLog = MutableStateFlow("")
+    val labLog: StateFlow<String> = _labLog.asStateFlow()
+
+    private fun log(line: String) { _labLog.value = (_labLog.value + line + "\n").takeLast(20_000) }
+
+    fun labSend(header: String, command: String) {
+        val s = source ?: return log("Not connected")
+        viewModelScope.launch {
+            val r = adapterLock.withLock { s.raw(header, command) } ?: "Demo mode: connect the real adapter"
+            log("$header $command → ${r.replace("\r", " ").trim()}")
+        }
+    }
+
+    /**
+     * Tries common Nissan transmission (TCM) requests and logs every reply, with the
+     * current engine temperature, so the gearbox temperature byte can be found by
+     * comparing a cold run with a warm run.
+     */
+    fun labScanTransmission() {
+        val s = source ?: return log("Not connected")
+        viewModelScope.launch {
+            log("=== Scan TCM  ${java.util.Date()}  coolant=${_data.value?.coolant?.toInt()}°C ===")
+            val candidates = listOf(
+                "7E1" to "0105", "7E1" to "2101", "7E1" to "2102", "7E1" to "2103", "7E1" to "2104",
+                "7E1" to "2105", "7E1" to "2110", "7E1" to "2111", "7E1" to "2112", "7E1" to "2120",
+                "7E1" to "221101", "7E1" to "221103", "7E1" to "221110", "7E1" to "22111A",
+                "7E1" to "221E1C", "7E1" to "221940",
+            )
+            for ((h, c) in candidates) {
+                val r = adapterLock.withLock { s.raw(h, c) } ?: run { log("Demo mode: connect the real adapter"); return@launch }
+                log("$h $c → ${r.replace("\r", " ").trim()}")
+            }
+            log("=== done ===")
+        }
+    }
+
+    fun labClear() { _labLog.value = "" }
 
     fun dismissRepairCheck() { _repair.value = null; repairStore.saveCheck(null) }
 

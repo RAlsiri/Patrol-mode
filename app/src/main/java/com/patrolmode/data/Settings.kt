@@ -82,6 +82,24 @@ class Settings(context: Context) {
             .putInt("atfByte", v.byteIndex).putFloat("atfScale", v.scale.toFloat())
             .putFloat("atfOffset", v.offset.toFloat()).apply()
 
+    fun savedTrips(): List<SavedTrip> = runCatching {
+        val a = org.json.JSONArray(p.getString("trips", "[]"))
+        (0 until a.length()).map { i ->
+            a.getJSONObject(i).let { o ->
+                SavedTrip(o.getLong("s"), o.getLong("e"), o.getDouble("k"), o.getDouble("l"), o.getDouble("c"), o.getDouble("m"))
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    fun saveTrips(list: List<SavedTrip>) {
+        val a = org.json.JSONArray()
+        list.forEach {
+            a.put(org.json.JSONObject().put("s", it.start).put("e", it.end).put("k", it.km)
+                .put("l", it.litres).put("c", it.costAed).put("m", it.maxSpeed))
+        }
+        p.edit().putString("trips", a.toString()).apply()
+    }
+
     fun serviceItems(): List<ServiceItem> = Maintenance.defaults.map {
         it.copy(
             intervalKm = p.getInt("svc_int_${it.id}", it.intervalKm),
@@ -93,3 +111,12 @@ class Settings(context: Context) {
         .putInt("svc_int_${item.id}", item.intervalKm)
         .putInt("svc_last_${item.id}", item.lastDoneKm).apply()
 }
+
+data class SavedTrip(
+    val start: Long,
+    val end: Long,
+    val km: Double,
+    val litres: Double,
+    val costAed: Double,
+    val maxSpeed: Double,
+)

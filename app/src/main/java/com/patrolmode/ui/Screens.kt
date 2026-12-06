@@ -475,7 +475,8 @@ fun TripScreen(vm: CarViewModel) {
             { Stat(tr("Max speed", "أعلى سرعة"), "${t.maxSpeed.roundToInt()} km/h", it) },
         )
         Text(tr("Fuel figures are estimated from the air-flow sensor.", "أرقام البترول تقريبية من حساس الهوا."), color = Palette.dim, fontSize = 12.sp)
-        OutlinedButton(onClick = vm::resetTrip, modifier = Modifier.fillMaxWidth()) { Text(tr("Start new trip", "رحلة جديدة")) }
+        OutlinedButton(onClick = vm::resetTrip, modifier = Modifier.fillMaxWidth()) { Text(tr("Save trip and start a new one", "احفظ الرحلة وابدأ وحدة جديدة")) }
+        TripLog(vm)
         FuelPriceSettings(vm)
 
         SectionTitle(tr("Service tracker", "متابعة الصيانة"))
@@ -540,6 +541,19 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
     var atfByte by remember { mutableStateOf(atf.byteIndex.toString()) }
     var atfOffset by remember { mutableStateOf(atf.offset.toString()) }
 
+    val conn by vm.conn.collectAsState()
+    val data by vm.data.collectAsState()
+    val driving = (conn as? Conn.On)?.label == "OBD" && (data?.speed ?: 0.0) > 10
+    if (driving) {
+        Page {
+            SectionTitle(tr("Settings", "الإعدادات"))
+            Card(Modifier.fillMaxWidth()) {
+                Text(tr("🔒 Settings are locked while driving. Stop the car to change them.", "🔒 الإعدادات مقفلة وانت تسوق. وقّف السيارة عشان تغيّرها."),
+                    color = Palette.watch, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        return
+    }
     Page {
         SectionTitle(tr("Settings", "الإعدادات"))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -587,12 +601,13 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
             OutlinedTextField(atfByte, { atfByte = it }, label = { Text("Byte #") }, singleLine = true, modifier = Modifier.weight(1f))
             OutlinedTextField(atfOffset, { atfOffset = it }, label = { Text("Offset") }, singleLine = true, modifier = Modifier.weight(1f))
         }
+        LabTool(vm)
         OutlinedButton(onClick = {
             s.atfPid = CustomPid(atfHeader.trim(), atfCmd.trim(), atfByte.toIntOrNull() ?: 0, 1.0, atfOffset.toDoubleOrNull() ?: -40.0)
         }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save (reconnect to apply)", "حفظ (أعد الاتصال للتطبيق)")) }
 
         Spacer(Modifier.height(20.dp))
-        Text("Patrol Mode 0.3.0", color = Palette.dim, fontSize = 12.sp)
+        Text("Patrol Mode 0.4.0", color = Palette.dim, fontSize = 12.sp)
     }
 
     if (showPicker) {
@@ -697,6 +712,63 @@ private fun FuelTrimHelp() {
                 "🟡 تحت −10%: الكمبيوتر قاعد ينقّص بترول – غالباً بخاخ يهرّب أو حساس يقرا غلط."), color = Palette.watch, fontSize = 14.sp)
             Text(tr("If only one side is off, the problem is on that side of the engine.", "لو جهة وحدة بس فيها فرق، المشكلة في هذيك الجهة من المكينة."),
                 color = Palette.dim, fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+private fun TripLog(vm: CarViewModel) {
+    val trips by vm.savedTrips.collectAsState()
+    if (trips.isEmpty()) return
+    val fmt = remember { java.text.SimpleDateFormat("d MMM, h:mm a", java.util.Locale.US) }
+    SectionTitle(tr("Saved trips", "الرحلات المحفوظة"))
+    trips.asReversed().take(10).forEach { t ->
+        Row(Modifier.fillMaxWidth().background(Palette.card, RoundedCornerShape(12.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(fmt.format(java.util.Date(t.start)), color = Palette.text, fontSize = 14.sp)
+                Text("%.1f km · %.1f L".format(t.km, t.litres) + (if (t.km > 1) " · %.1f L/100km".format(t.litres / t.km * 100) else ""),
+                    color = Palette.dim, fontSize = 12.sp)
+            }
+            Text("%.2f AED".format(t.costAed), color = Palette.gold, fontWeight = FontWeight.Bold)
+        }
+    }
+    val month = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)
+    val thisMonth = trips.filter { java.util.Calendar.getInstance().apply { timeInMillis = it.start }.get(java.util.Calendar.MONTH) == month }
+    if (thisMonth.isNotEmpty()) {
+        Stat(tr("Fuel this month (saved trips)", "البترول هالشهر (الرحلات المحفوظة)"),
+            "%.0f AED · %.0f km".format(thisMonth.sumOf { it.costAed }, thisMonth.sumOf { it.km }), color = Palette.gold)
+    }
+}
+
+/** In-car tool to find the gearbox temperature request together. */
+@Composable
+private fun LabTool(vm: CarViewModel) {
+    val ctx = LocalContext.current
+    val log by vm.labLog.collectAsState()
+    var open by remember { mutableStateOf(false) }
+    var header by remember { mutableStateOf("7E1") }
+    var cmd by remember { mutableStateOf("") }
+    TextButton(onClick = { open = !open }) { Text(tr("🧪 Lab: find gearbox temperature", "🧪 المختبر: نحصّل حرارة الجير")) }
+    if (!open) return
+    Card(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(tr("1) Engine cold: tap Scan.  2) Drive 20 minutes, tap Scan again.  3) Tap Copy and send the result to Claude.",
+                "1) والمكينة باردة: اضغط افحص.  2) سوق 20 دقيقة واضغط افحص مرة ثانية.  3) اضغط نسخ وارسل النتيجة لـClaude."),
+                color = Palette.text, fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = vm::labScanTransmission, modifier = Modifier.weight(1f)) { Text(tr("Scan", "افحص")) }
+                OutlinedButton(onClick = {
+                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Patrol lab", log))
+                }, modifier = Modifier.weight(1f)) { Text(tr("Copy", "نسخ")) }
+                OutlinedButton(onClick = vm::labClear, modifier = Modifier.weight(1f)) { Text(tr("Clear", "امسح")) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(header, { header = it.uppercase() }, label = { Text("Header") }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedTextField(cmd, { cmd = it.uppercase() }, label = { Text("Command") }, singleLine = true, modifier = Modifier.weight(1.4f))
+                TextButton(onClick = { if (cmd.isNotBlank()) vm.labSend(header.trim(), cmd.trim()) }) { Text(tr("Send", "ارسل")) }
+            }
+            Text(log.ifBlank { "—" }, color = Palette.dim, fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
         }
     }
 }
