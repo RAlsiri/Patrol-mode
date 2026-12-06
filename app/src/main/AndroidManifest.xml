@@ -12,6 +12,7 @@
     <!-- Keep the car connection alive with the screen off -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Bluetooth Classic (OBDLink MX+ uses Bluetooth SPP) -->
@@ -30,7 +31,7 @@
         <service
             android:name=".DriveService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice" />
+            android:foregroundServiceType="connectedDevice|location" />
 
         <!-- Shares the recorded data file (CSV) with a workshop or WhatsApp -->
         <provider

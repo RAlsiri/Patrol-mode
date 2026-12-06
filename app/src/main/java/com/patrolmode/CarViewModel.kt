@@ -291,6 +291,89 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearStartPoint() { placesStore.startPoint = null; _startPoint.value = null }
 
+    /* ---------- Desert navigator: trail, retrace, imported route (all offline) ---------- */
+
+    private val trailStore = com.patrolmode.data.TrailStore(app)
+
+    private val _trail = MutableStateFlow(trailStore.loadTrail())
+    val trail: StateFlow<List<com.patrolmode.data.TrackPoint>> = _trail.asStateFlow()
+
+    private val _recording = MutableStateFlow(false)
+    val recording: StateFlow<Boolean> = _recording.asStateFlow()
+
+    private val _route = MutableStateFlow(trailStore.loadRoute())
+    val route: StateFlow<List<com.patrolmode.data.TrackPoint>> = _route.asStateFlow()
+    val routeName: String? get() = trailStore.routeName
+
+    init {
+        // Add a point to the trail on every good GPS fix while recording.
+        viewModelScope.launch {
+            locationTracker.location.collect { l ->
+                if (l == null || !_recording.value) return@collect
+                val acc = if (l.hasAccuracy()) l.accuracy else null
+                if (com.patrolmode.data.TrailRecorder.shouldAdd(_trail.value.lastOrNull(), l.latitude, l.longitude, acc)) {
+                    val pt = com.patrolmode.data.TrackPoint(l.latitude, l.longitude, l.time)
+                    _trail.value = (_trail.value + pt).takeLast(com.patrolmode.data.TrailRecorder.MAX_POINTS)
+                    trailStore.appendTrail(pt)
+                }
+            }
+        }
+        // Recording was on when the app was closed: carry on.
+        if (trailStore.recording) startTrail()
+    }
+
+    fun startTrail() {
+        locationTracker.start()
+        _recording.value = true
+        trailStore.recording = true
+        DriveService.startTrail(getApplication(), if (_arabic.value) "قاعد أسجّل درب البر" else "Recording desert trail")
+    }
+
+    fun stopTrail() {
+        _recording.value = false
+        trailStore.recording = false
+        DriveService.stopTrail(getApplication())
+    }
+
+    fun clearTrail() { _trail.value = emptyList(); trailStore.clearTrail() }
+
+    fun clearRoute() { _route.value = emptyList(); trailStore.clearRoute() }
+
+    /** Saves the trail and waypoints as a GPX file and opens the share sheet. */
+    fun exportGpx(ctx: android.content.Context): Boolean {
+        if (_trail.value.isEmpty() && _places.value.isEmpty()) return false
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(java.util.Date())
+        val dir = java.io.File(ctx.cacheDir, "exports").apply { mkdirs() }
+        val f = java.io.File(dir, "patrol-trail-$stamp.gpx")
+        f.writeText(com.patrolmode.data.Gpx.write("Patrol trail $stamp", _trail.value, _places.value))
+        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "com.patrolmode.files", f)
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "application/gpx+xml"
+            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        ctx.startActivity(android.content.Intent.createChooser(send, f.name).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        return true
+    }
+
+    /** Imports a GPX route (from a friend or a desert club) and its waypoints. Returns a short result text. */
+    fun importGpx(ctx: android.content.Context, uri: android.net.Uri): String {
+        val ar = _arabic.value
+        val text = runCatching {
+            ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+        }.getOrNull() ?: return if (ar) "ما قدرت أفتح الملف" else "Could not open the file"
+        val g = com.patrolmode.data.Gpx.parse(text) ?: return if (ar) "الملف ما فيه مسار ولا نقاط" else "No route or waypoints in this file"
+        if (g.track.isNotEmpty()) {
+            _route.value = g.track
+            trailStore.saveRoute(g.track)
+            trailStore.routeName = g.name ?: uri.lastPathSegment
+        }
+        val newPlaces = g.waypoints.filter { w -> _places.value.none { it.name == w.name && it.lat == w.lat && it.lon == w.lon } }
+        if (newPlaces.isNotEmpty()) { val l = _places.value + newPlaces; _places.value = l; placesStore.save(l) }
+        val km = com.patrolmode.data.Geo.length(g.track) / 1000
+        return if (ar) "تم: مسار %.1f كم و %d نقطة".format(km, newPlaces.size) else "Imported: %.1f km route and %d waypoints".format(km, newPlaces.size)
+    }
+
     private var announcedPrayer: Long = 0
 
     init {
