@@ -71,6 +71,20 @@ class Settings(context: Context) {
         set(v) = p.edit().putBoolean("tireBar", v).apply()
 
     /** Tyres deliberately lowered for sand: no low-pressure warnings, but warn on speed. */
+    /** Keep waiting in the background and connect + scan by itself each time the car starts. */
+    var autoWatch: Boolean
+        get() = p.getBoolean("autoWatch", true)
+        set(v) = p.edit().putBoolean("autoWatch", v).apply()
+
+    /** Optional: the car's own Bluetooth (radio / hands-free). When the phone joins it, the app wakes up. */
+    var carBtAddress: String?
+        get() = p.getString("carBt", null)
+        set(v) = p.edit().putString("carBt", v).apply()
+
+    var carBtName: String?
+        get() = p.getString("carBtName", null)
+        set(v) = p.edit().putString("carBtName", v).apply()
+
     var sandMode: Boolean
         get() = p.getBoolean("sandMode", false)
         set(v) = p.edit().putBoolean("sandMode", v).apply()

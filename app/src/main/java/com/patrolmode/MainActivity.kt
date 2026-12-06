@@ -136,7 +136,7 @@ private fun App(vm: CarViewModel, requestBt: (() -> Unit) -> Unit, requestLocati
         AlertBanner(vm)
         Box(Modifier.weight(1f)) {
             when (tab) {
-                0 -> DashboardScreen(vm)
+                0 -> DashboardScreen(vm, openFaults = { tab = 1 })
                 1 -> FaultsScreen(vm)
                 2 -> RoadScreen(vm, requestLocation)
                 3 -> DesertScreen(vm, requestLocation)

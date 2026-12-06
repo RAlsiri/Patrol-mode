@@ -34,6 +34,8 @@ import com.patrolmode.data.RepairStore
 sealed interface Conn {
     data object Off : Conn
     data object Connecting : Conn
+    /** Car is off: the app waits in the background and connects by itself when the car starts. */
+    data object Waiting : Conn
     data class On(val label: String) : Conn
     data class Failed(val message: String) : Conn
 }
@@ -85,6 +87,21 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
     /** Price per litre used for trip cost; changes when prices refresh or settings change. */
     private val _fuelPrice = MutableStateFlow(settings.effectiveFuelPrice)
     val fuelPrice: StateFlow<Float> = _fuelPrice.asStateFlow()
+
+    /** Car self-tests (readiness monitors), read at every start-up scan. */
+    private val _monitors = MutableStateFlow<List<com.patrolmode.obd.Monitor>?>(null)
+
+    /** Green / yellow / red per system, recomputed on every poll. */
+    private val _health = MutableStateFlow<com.patrolmode.data.HealthReport?>(null)
+    val health: StateFlow<com.patrolmode.data.HealthReport?> = _health.asStateFlow()
+
+    /** Start-up scan progress: step index (0..SCAN_STEPS), or null when no scan is running. */
+    private val _scanStep = MutableStateFlow<Int?>(null)
+    val scanStep: StateFlow<Int?> = _scanStep.asStateFlow()
+
+    /** Result of the last full scan (kept until the next one). */
+    private val _lastScan = MutableStateFlow<com.patrolmode.data.HealthReport?>(null)
+    val lastScan: StateFlow<com.patrolmode.data.HealthReport?> = _lastScan.asStateFlow()
 
     private val _fuelStatus = MutableStateFlow<String?>(null)
     val fuelStatus: StateFlow<String?> = _fuelStatus.asStateFlow()
@@ -206,6 +223,12 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
         if (settings.odometer > 0) _odometer.value = settings.odometer + (totalKm - settings.odometerAtKm).toInt().coerceAtLeast(0)
     }
 
+    companion object {
+        /** Steps shown in the start-up scan: codes, self-tests, sensors, battery, tyres, summary. */
+        const val SCAN_STEPS = 6
+        private const val SCAN_POLLS = 6 // the first poll reads everything (slow values + tyres); a few more to settle
+    }
+
     fun markServiceDone(item: ServiceItem) {
         val updated = item.copy(lastDoneKm = _odometer.value)
         settings.saveService(updated)
@@ -235,14 +258,31 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
 
     private var reconnectTries = 0
 
-    /** If the adapter drops (car switched off and on, weak Bluetooth), try again for about 5 minutes. */
+    /**
+     * If the adapter drops or the car is off: keep trying quietly. With auto-watch on
+     * it never gives up, so the app connects and scans by itself every time the car starts.
+     */
     private fun scheduleReconnect(failed: CarSource) {
-        if (failed !is RealCarSource || reconnectTries >= 20) return
+        if (failed !is RealCarSource) return
+        if (!settings.autoWatch && reconnectTries >= 20) return
         reconnectTries++
-        viewModelScope.launch {
-            delay(15_000)
-            if (_conn.value is Conn.Failed && source === failed) connectAdapter()
+        if (settings.autoWatch) {
+            _conn.value = Conn.Waiting
+            DriveService.start(getApplication(),
+                if (_arabic.value) "بانتظار تشغيل السيارة… بفحصها أول ما تشتغل" else "Waiting for the car… will scan when it starts")
         }
+        viewModelScope.launch {
+            // Every 15 s for the first 5 minutes, then every minute (low battery use).
+            delay(if (reconnectTries <= 20) 15_000 else 60_000)
+            val c = _conn.value
+            if ((c is Conn.Failed || c is Conn.Waiting) && source === failed) connectAdapter(retry = true)
+        }
+    }
+
+    /** The car's own Bluetooth just connected (car switched on): connect straight away. */
+    fun carBluetoothConnected() {
+        val c = _conn.value
+        if (c == Conn.Off || c is Conn.Failed || c == Conn.Waiting) connectAdapter()
     }
 
     /** Called when the app opens: connect straight away if an adapter was chosen before. */
@@ -252,12 +292,13 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
 
     fun connectDemo() = start(DemoCarSource())
 
-    fun connectAdapter() {
+    fun connectAdapter(retry: Boolean = false) {
+        if (!retry) reconnectTries = 0
         val addr = settings.adapterAddress ?: run {
             _conn.value = Conn.Failed(if (_arabic.value) "اختر جهاز OBD من الإعدادات أولاً" else "Choose your OBD adapter in Settings first")
             return
         }
-        start(RealCarSource(Elm327(BluetoothTransport(addr)), settings.atfPid, settings.tirePid))
+        start(RealCarSource(Elm327(BluetoothTransport(addr)), settings.atfPid, settings.tirePid), quiet = retry)
     }
 
     fun disconnect() {
@@ -268,10 +309,14 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
         _conn.value = Conn.Off
     }
 
-    private fun start(s: CarSource) {
-        disconnect()
+    private fun start(s: CarSource, quiet: Boolean = false) {
+        val waiting = quiet && _conn.value == Conn.Waiting
+        loop?.cancel()
+        source?.stop()
+        if (!waiting) DriveService.stop(getApplication())
         source = s
-        _conn.value = Conn.Connecting
+        // While waiting for the car, stay on "waiting" instead of flashing "connecting" every minute.
+        if (!waiting) _conn.value = Conn.Connecting
         loop = viewModelScope.launch {
             try {
                 s.start()
@@ -282,8 +327,10 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
                 adapterLock.withLock { s.odometer() }?.let { km ->
                     if (km > 0) { setOdometer(km.toInt()); _odometerFromCar.value = true }
                 }
+                runScan(s)
                 var lastPoll = System.currentTimeMillis()
-                var lastFaultCheck = 0L
+                var lastFaultCheck = System.currentTimeMillis()
+                var engineOffSince: Long? = null
                 while (isActive) {
                     val d = adapterLock.withLock { s.poll() }
                     val now = System.currentTimeMillis()
@@ -291,6 +338,14 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
                     accumulateTrip(d, (now - lastPoll) / 1000.0)
                     lastPoll = now
                     evaluate()
+                    // Engine stopped and started again while the adapter stayed connected: new full scan.
+                    val rpm = d.rpm
+                    if (rpm != null && rpm < 100) { if (engineOffSince == null) engineOffSince = now }
+                    else if (rpm != null && rpm > 400) {
+                        val off = engineOffSince
+                        engineOffSince = null
+                        if (off != null && now - off > 60_000) { runScan(s); lastFaultCheck = now }
+                    }
                     if (now - lastFaultCheck > 30_000) {
                         lastFaultCheck = now
                         checkFaults(s)
@@ -301,9 +356,14 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (e: Exception) {
                 s.stop()
-                DriveService.stop(getApplication())
-                _conn.value = Conn.Failed(e.message ?: e.javaClass.simpleName)
-                scheduleReconnect(s)
+                _scanStep.value = null
+                if (s is RealCarSource && settings.autoWatch) {
+                    scheduleReconnect(s) // shows "waiting for the car" and keeps the service alive
+                } else {
+                    DriveService.stop(getApplication())
+                    _conn.value = Conn.Failed(e.message ?: e.javaClass.simpleName)
+                    scheduleReconnect(s)
+                }
             }
         }
     }
@@ -339,10 +399,70 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun evaluate() {
+    private fun computeHealth() = com.patrolmode.data.Health.evaluate(
+        _data.value, _faults.value, _monitors.value, _alerts.value, _services.value, _odometer.value, settings.tireUnitBar,
+    )
+
+    /**
+     * Full check, like a workshop scan: fault codes (stored, pending, permanent), the car's
+     * self-tests, live sensors, battery, tyres and service. Runs on every car start.
+     */
+    private suspend fun runScan(s: CarSource) {
+        val ar = _arabic.value
+        _scanStep.value = 0
+        speak(if (ar) "هلا. قاعد أفحص السيارة." else "Hello. Scanning the car.")
+        // 1. Fault codes in the engine and gearbox computer
+        checkFaults(s, announce = false)
+        if (s is DemoCarSource) delay(900)
+        _scanStep.value = 1
+        // 2. Self-tests (readiness monitors)
+        _monitors.value = adapterLock.withLock { runCatching { s.readiness() }.getOrNull() } ?: _monitors.value
+        _scanStep.value = 2
+        // 3–5. Live sensors, battery, fuel mix, tyres: a few polls so slow values are filled in
+        repeat(SCAN_POLLS) { i ->
+            val d = adapterLock.withLock { s.poll() }
+            merge(d)
+            evaluate(speakAlerts = false)
+            _scanStep.value = 2 + (i + 1) * 3 / SCAN_POLLS
+            if (s is DemoCarSource) delay(700)
+        }
+        // 6. Service and summary
+        val report = computeHealth()
+        _health.value = report
+        _lastScan.value = report
+        _scanStep.value = SCAN_STEPS
+        speak(report.summary(ar))
+        if (report.overall != Severity.OK) DriveService.alert(getApplication(),
+            if (report.overall == Severity.STOP) (if (ar) "⛔ نتيجة الفحص" else "⛔ Scan result") else (if (ar) "🟡 نتيجة الفحص" else "🟡 Scan result"),
+            report.summary(ar))
+        delay(4000)
+        _scanStep.value = null
+    }
+
+    /** Re-run the full scan on demand (button on the dashboard). */
+    fun rescan() {
+        val s = source ?: return
+        if (_scanStep.value != null || _conn.value !is Conn.On) return
+        viewModelScope.launch { runCatching { runScan(s) } }
+    }
+
+    private fun evaluate(speakAlerts: Boolean = true) {
         val d = _data.value ?: return
         val list = Rules.check(d, settings.speedLimit) + Rules.tires(d, settings.tireFront, settings.tireRear, settings.sandMode, settings.tireUnitBar)
         _alerts.value = list
+        val before = _health.value
+        val now0 = computeHealth()
+        _health.value = now0
+        // A system turning worse while driving that has no spoken alert of its own (e.g. check-engine light).
+        if (speakAlerts && before != null && _scanStep.value == null) {
+            now0.items.forEach { h ->
+                val was = before.of(h.system).severity
+                if (h.severity > was && list.none { it.severity == h.severity && it.ar == h.ar } && h.codes.isEmpty()) {
+                    speak(if (_arabic.value) "${h.system.ar}: ${h.ar}" else "${h.system.en}: ${h.en}")
+                }
+            }
+        }
+        if (!speakAlerts) return
         val now = System.currentTimeMillis()
         list.forEach { a ->
             val gap = if (a.severity == Severity.STOP) 30_000 else 120_000
@@ -355,7 +475,7 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun checkFaults(s: CarSource) {
+    private suspend fun checkFaults(s: CarSource, announce: Boolean = true) {
         val (f, monitors) = adapterLock.withLock {
             val faults = runCatching { s.faults() }.getOrNull() ?: return
             faults to (if (_repair.value?.result == RepairCheck.Result.CHECKING) s.readiness() else null)
@@ -364,7 +484,9 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
         _faults.value = f
         updateHistory(f.all)
         updateRepair(f.all, monitors)
-        if (new.isNotEmpty()) {
+        if (monitors != null) _monitors.value = monitors
+        _health.value = computeHealth()
+        if (new.isNotEmpty() && announce) {
             val ar = _arabic.value
             val first = DtcLibrary.lookup(new.first())
             val msg = if (ar) "تنبيه: كود عطل جديد ${new.first()}. ${first.ar}"

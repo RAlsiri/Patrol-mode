@@ -83,6 +83,7 @@ fun ConnectionBar(vm: CarViewModel, requestBt: (() -> Unit) -> Unit, openSetting
     val (txt, color) = when (val c = conn) {
         Conn.Off -> tr("Not connected", "غير متصل") to Palette.dim
         Conn.Connecting -> tr("Connecting…", "جاري الاتصال…") to Palette.watch
+        Conn.Waiting -> tr("Waiting for the car to start…", "بانتظار تشغيل السيارة…") to Palette.gold
         is Conn.On -> (if (c.label == "DEMO") tr("Demo mode", "وضع تجريبي") else tr("Connected to car", "متصل بالسيارة")) to Palette.ok
         is Conn.Failed -> tr("Failed: ", "فشل: ") + c.message to Palette.stop
     }
@@ -93,7 +94,7 @@ fun ConnectionBar(vm: CarViewModel, requestBt: (() -> Unit) -> Unit, openSetting
         Text("●", color = color, fontSize = 16.sp)
         Spacer(Modifier.width(8.dp))
         Text(txt, color = Palette.text, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 2)
-        if (conn is Conn.On || conn is Conn.Connecting) {
+        if (conn is Conn.On || conn is Conn.Connecting || conn is Conn.Waiting) {
             TextButton(onClick = vm::disconnect) { Text(tr("Disconnect", "قطع")) }
         } else {
             TextButton(onClick = { requestBt { vm.connectAdapter() } }) { Text(tr("Connect", "اتصال")) }
@@ -124,10 +125,11 @@ fun AlertBanner(vm: CarViewModel) {
 /* ---------------- Dashboard ---------------- */
 
 @Composable
-fun DashboardScreen(vm: CarViewModel) {
+fun DashboardScreen(vm: CarViewModel, openFaults: () -> Unit = {}) {
     val d by vm.data.collectAsState()
     val faults by vm.faults.collectAsState()
     Page {
+        HealthCard(vm, openFaults)
         Grid2(
             { ArcGauge(tr("Speed", "السرعة"), d?.speed, tr("km/h", "كم/س"), 0.0, 220.0, it, warn = vm.settings.speedLimit.toDouble()) },
             { ArcGauge(tr("RPM", "الدوران"), d?.rpm, "rpm", 0.0, 6500.0, it, warn = 5500.0, danger = 6200.0) },
@@ -539,6 +541,9 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
     var showPicker by remember { mutableStateOf(false) }
     var speed by remember { mutableStateOf(s.speedLimit.toString()) }
     var voice by remember { mutableStateOf(s.voiceAlerts) }
+    var autoWatch by remember { mutableStateOf(s.autoWatch) }
+    var carBtName by remember { mutableStateOf(s.carBtName) }
+    var pickCarBt by remember { mutableStateOf(false) }
     val atf = s.atfPid
     var atfHeader by remember { mutableStateOf(atf.header) }
     var atfCmd by remember { mutableStateOf(atf.command) }
@@ -577,12 +582,37 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
 
         SectionTitle(tr("OBD adapter", "قطعة OBD"))
         Text(adapterName ?: tr("None chosen", "لم يتم الاختيار"), color = Palette.text)
-        Button(onClick = { requestBt { showPicker = true } }, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = { requestBt { pickCarBt = false; showPicker = true } }, modifier = Modifier.fillMaxWidth()) {
             Text(tr("Choose paired adapter", "اختر القطعة المقترنة"))
         }
         Text(
             tr("First pair the OBDLink MX+ in Android Bluetooth settings (press its button, PIN 1234 if asked), then choose it here.",
                 "أول شي اقرن OBDLink MX+ من إعدادات البلوتوث في التيلفون (اضغط زر القطعة، والرمز 1234 لو طلبه)، وبعدين اختارها هني."),
+            color = Palette.dim, fontSize = 12.sp,
+        )
+
+        SectionTitle(tr("Auto check on every start", "فحص تلقائي كل ما تشغّل"))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Wait for the car and scan by itself", "انتظر السيارة وافحصها بروحك"), color = Palette.text, modifier = Modifier.weight(1f), fontSize = 16.sp)
+            Switch(checked = autoWatch, onCheckedChange = { autoWatch = it; s.autoWatch = it })
+        }
+        Text(
+            tr("When the car is off the app waits quietly in the background (small notification). When you start the engine the adapter wakes up, the app connects and runs a full check, then keeps watching while you drive.",
+                "لمّا السيارة طافية التطبيق ينتظر في الخلفية (إشعار صغير). أول ما تشغّل المكينة القطعة تصحى، والتطبيق يتصل ويسوي فحص كامل، وبعدين يراقب وانت تسوق."),
+            color = Palette.dim, fontSize = 12.sp,
+        )
+        Text(tr("Car's own Bluetooth (optional): ", "بلوتوث السيارة (اختياري): ") + (carBtName ?: tr("not set", "مب محدد")), color = Palette.text)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { requestBt { pickCarBt = true; showPicker = true } }, modifier = Modifier.weight(1f)) {
+                Text(tr("Choose car Bluetooth", "اختر بلوتوث السيارة"))
+            }
+            if (carBtName != null) OutlinedButton(onClick = { s.carBtAddress = null; s.carBtName = null; carBtName = null }) {
+                Text(tr("Remove", "شيل"))
+            }
+        }
+        Text(
+            tr("If your phone connects to the Patrol's radio for calls/music, pick it here: the moment the phone joins the car, the app wakes up and starts the check, even if it was closed.",
+                "لو تيلفونك يتصل براديو البترول للمكالمات والأغاني، اختاره هني: أول ما التيلفون يتصل بالسيارة، التطبيق يصحى ويبدأ الفحص حتى لو كان مسكّر."),
             color = Palette.dim, fontSize = 12.sp,
         )
 
@@ -611,7 +641,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save (reconnect to apply)", "حفظ (أعد الاتصال للتطبيق)")) }
 
         Spacer(Modifier.height(20.dp))
-        Text("Patrol Mode 0.6.0", color = Palette.dim, fontSize = 12.sp)
+        Text("Patrol Mode 0.7.0", color = Palette.dim, fontSize = 12.sp)
     }
 
     if (showPicker) {
@@ -631,9 +661,15 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
                             modifier = Modifier.fillMaxWidth()
                                 .background(Palette.track, RoundedCornerShape(10.dp))
                                 .clickable {
-                                    s.adapterAddress = dev.address
-                                    s.adapterName = name
-                                    adapterName = name
+                                    if (pickCarBt) {
+                                        s.carBtAddress = dev.address
+                                        s.carBtName = name
+                                        carBtName = name
+                                    } else {
+                                        s.adapterAddress = dev.address
+                                        s.adapterName = name
+                                        adapterName = name
+                                    }
                                     showPicker = false
                                 }
                                 .padding(12.dp),
