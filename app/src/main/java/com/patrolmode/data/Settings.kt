@@ -52,13 +52,22 @@ class Settings(context: Context) {
     val effectiveFuelPrice: Float
         get() = (if (fuelPriceAuto) officialPrice(fuelGrade) else null) ?: fuelPrice
 
+    var prayerAlerts: Boolean
+        get() = p.getBoolean("prayerAlerts", true)
+        set(v) = p.edit().putBoolean("prayerAlerts", v).apply()
+
     var voiceAlerts: Boolean
         get() = p.getBoolean("voice", true)
         set(v) = p.edit().putBoolean("voice", v).apply()
 
+    /** Odometer the owner entered (or the car reported), and the app's km counter at that moment. */
     var odometer: Int
         get() = p.getInt("odometer", 0)
         set(v) = p.edit().putInt("odometer", v).apply()
+
+    var odometerAtKm: Float
+        get() = p.getFloat("odometerAtKm", 0f)
+        set(v) = p.edit().putFloat("odometerAtKm", v).apply()
 
     var atfPid: CustomPid
         get() = CustomPid(

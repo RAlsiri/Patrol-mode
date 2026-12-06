@@ -78,6 +78,10 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
     private val _odometer = MutableStateFlow(settings.odometer)
     val odometer: StateFlow<Int> = _odometer.asStateFlow()
 
+    /** True when the car itself reports the odometer over OBD. */
+    private val _odometerFromCar = MutableStateFlow(false)
+    val odometerFromCar: StateFlow<Boolean> = _odometerFromCar.asStateFlow()
+
     /** Price per litre used for trip cost; changes when prices refresh or settings change. */
     private val _fuelPrice = MutableStateFlow(settings.effectiveFuelPrice)
     val fuelPrice: StateFlow<Float> = _fuelPrice.asStateFlow()
@@ -118,6 +122,70 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
     private var totalKm = repairStore.totalKm
     private var savedKm = totalKm
 
+    init { refreshOdometer() }
+
+    /* ---------- Location, places, prayer ---------- */
+
+    val locationTracker = com.patrolmode.data.LocationTracker(app)
+    private val placesStore = com.patrolmode.data.Places(app)
+
+    private val _places = MutableStateFlow(placesStore.load())
+    val places: StateFlow<List<com.patrolmode.data.Place>> = _places.asStateFlow()
+
+    private val _startPoint = MutableStateFlow(placesStore.startPoint)
+    val startPoint: StateFlow<com.patrolmode.data.Place?> = _startPoint.asStateFlow()
+
+    /** Current coordinates: live GPS, or the last saved fix. */
+    fun coords(): Pair<Double, Double>? =
+        locationTracker.location.value?.let { it.latitude to it.longitude } ?: locationTracker.lastSaved
+
+    fun startLocation() = locationTracker.start()
+
+    fun saveCurrentPlace(name: String): Boolean {
+        val (lat, lon) = coords() ?: return false
+        val list = _places.value + com.patrolmode.data.Place(name.ifBlank { "📍" }, lat, lon)
+        _places.value = list; placesStore.save(list)
+        return true
+    }
+
+    fun deletePlace(place: com.patrolmode.data.Place) {
+        val list = _places.value - place
+        _places.value = list; placesStore.save(list)
+    }
+
+    fun markStartPoint(): Boolean {
+        val (lat, lon) = coords() ?: return false
+        val pl = com.patrolmode.data.Place("start", lat, lon)
+        placesStore.startPoint = pl; _startPoint.value = pl
+        return true
+    }
+
+    fun clearStartPoint() { placesStore.startPoint = null; _startPoint.value = null }
+
+    private var announcedPrayer: Long = 0
+
+    init {
+        // Spoken reminder at each prayer time while the app is open.
+        viewModelScope.launch {
+            while (isActive) {
+                val c = coords()
+                if (c != null && settings.prayerAlerts) {
+                    val now = java.util.Date()
+                    com.patrolmode.data.Prayer.forDay(c.first, c.second).times
+                        .filter { it.first != com.patrolmode.data.PrayerName.SUNRISE }
+                        .firstOrNull { now.time - it.second.time in 0..90_000 }
+                        ?.let { (name, time) ->
+                            if (announcedPrayer != time.time) {
+                                announcedPrayer = time.time
+                                speak(if (_arabic.value) "حان الحين وقت صلاة ${name.ar}" else "It is time for ${name.en} prayer")
+                            }
+                        }
+                }
+                delay(20_000)
+            }
+        }
+    }
+
     /** One request at a time on the adapter: polling, scans and clearing share it. */
     private val adapterLock = Mutex()
 
@@ -127,7 +195,16 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setArabic(v: Boolean) { settings.arabic = v; _arabic.value = v }
 
-    fun setOdometer(km: Int) { settings.odometer = km; _odometer.value = km }
+    /** Owner enters the dashboard reading once; afterwards km driven are added automatically. */
+    fun setOdometer(km: Int) {
+        settings.odometer = km
+        settings.odometerAtKm = totalKm.toFloat()
+        _odometer.value = km
+    }
+
+    private fun refreshOdometer() {
+        if (settings.odometer > 0) _odometer.value = settings.odometer + (totalKm - settings.odometerAtKm).toInt().coerceAtLeast(0)
+    }
 
     fun markServiceDone(item: ServiceItem) {
         val updated = item.copy(lastDoneKm = _odometer.value)
@@ -167,6 +244,9 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 s.start()
                 _conn.value = Conn.On(s.label)
+                adapterLock.withLock { s.odometer() }?.let { km ->
+                    if (km > 0) { setOdometer(km.toInt()); _odometerFromCar.value = true }
+                }
                 var lastPoll = System.currentTimeMillis()
                 var lastFaultCheck = 0L
                 while (isActive) {
@@ -209,7 +289,7 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
     private fun accumulateTrip(d: CarData, dtSec: Double) {
         if (dtSec <= 0 || dtSec > 10) return
         totalKm += (d.speed ?: 0.0) * dtSec / 3600.0
-        if (totalKm - savedKm > 0.1) { repairStore.totalKm = totalKm; savedKm = totalKm }
+        if (totalKm - savedKm > 0.1) { repairStore.totalKm = totalKm; savedKm = totalKm; refreshOdometer() }
         _trip.update { t ->
             t.copy(
                 km = t.km + (d.speed ?: 0.0) * dtSec / 3600.0,
@@ -335,6 +415,7 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         disconnect()
+        locationTracker.stop()
         speaker.shutdown()
     }
 }

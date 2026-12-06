@@ -18,10 +18,12 @@ enum class Pid(val code: Int, val decode: (List<Int>) -> Double) {
     FUEL_LEVEL(0x2F, { d -> d[0] * 100.0 / 255 }),
     MODULE_VOLTAGE(0x42, { d -> (d[0] * 256 + d[1]) / 1000.0 }),
     AMBIENT_TEMP(0x46, { d -> d[0] - 40.0 }),
-    OIL_TEMP(0x5C, { d -> d[0] - 40.0 });
+    OIL_TEMP(0x5C, { d -> d[0] - 40.0 }),
+    /** Odometer, newer cars only (2019+ standard); most 2014 cars do not answer. */
+    ODOMETER(0xA6, { d -> ((d[0].toLong() shl 24) or (d[1].toLong() shl 16) or (d[2].toLong() shl 8) or d[3].toLong()) / 10.0 });
 
     val command: String get() = "01%02X".format(code)
-    val minBytes: Int get() = if (this in setOf(RPM, MAF, MODULE_VOLTAGE)) 2 else 1
+    val minBytes: Int get() = when (this) { RPM, MAF, MODULE_VOLTAGE -> 2; ODOMETER -> 4; else -> 1 }
 }
 
 /** Snapshot of everything the dashboard shows. Null = not read / not supported. */
