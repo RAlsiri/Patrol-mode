@@ -134,7 +134,7 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
         // Peak engine power only counts at (nearly) full throttle.
         val peak = if (eng != null && (d.throttle ?: 0.0) > 70) maxOf(p.peakEngineHp ?: 0.0, eng) else p.peakEngineHp
         var newBest = p.newBest && perfTimer.state == com.patrolmode.data.PerfTimer.State.DONE
-        if (finished != null) {
+        if (finished != null && !demo) {
             newBest = false
             val s = settings
             finished.t100?.let { if (s.bestT100 == 0f || it < s.bestT100) { s.bestT100 = it.toFloat(); newBest = true } }
@@ -221,6 +221,35 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
 
     private var totalKm = repairStore.totalKm
     private var savedKm = totalKm
+
+    /** The demo must never write to the real car's history, odometer, trips or best times. */
+    private val demo: Boolean get() = source is DemoCarSource
+    /** Km driven in the demo (kept apart from the real odometer). */
+    private var demoKm = 0.0
+    private fun kmNow() = if (demo) demoKm else totalKm
+
+    init {
+        // Older versions let the demo save into the fault history, trips, odometer and best times.
+        // No real car has been connected yet, so clear that once.
+        if (!settings.demoDataCleaned) {
+            repairStore.saveHistory(emptyList()); _history.value = emptyList()
+            repairStore.saveCheck(null); _repair.value = null
+            settings.saveTrips(emptyList())
+            settings.bestT100 = 0f; settings.bestQuarter = 0f; settings.bestQuarterSpeed = 0f; settings.bestWheelHp = 0f
+            settings.odometerAtKm = totalKm.toFloat()
+            settings.demoDataCleaned = true
+        }
+    }
+
+    /** Leaving the demo: throw away everything it showed and go back to the real saved data. */
+    private fun leaveDemo() {
+        _history.value = repairStore.loadHistory()
+        _repair.value = repairStore.loadCheck()?.let { it.copy(kmDriven = totalKm - it.startKm) }
+        _faults.value = FaultCodes(); _freeze.value = null; _misfires.value = null; _monitors.value = null
+        _data.value = null; _alerts.value = emptyList(); _health.value = null; _lastScan.value = null
+        _samples.value = emptyList(); _perf.value = PerfView(); _trip.value = Trip()
+        demoKm = 0.0
+    }
 
     init { refreshOdometer() }
 
@@ -329,7 +358,7 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
     /** Saves the current trip to the log (if it is more than a short hop) and starts a new one. */
     fun resetTrip() {
         val t = _trip.value
-        if (t.km >= 0.5) {
+        if (t.km >= 0.5 && !demo) {
             val list = (_savedTrips.value + com.patrolmode.data.SavedTrip(
                 t.startedAt, System.currentTimeMillis(), t.km, t.litres, t.litres * _fuelPrice.value, t.maxSpeed,
             )).takeLast(30)
@@ -385,6 +414,7 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun disconnect() {
+        if (demo) leaveDemo()
         DriveService.stop(getApplication())
         loop?.cancel()
         source?.stop()
@@ -394,6 +424,8 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun start(s: CarSource, quiet: Boolean = false) {
         val waiting = quiet && _conn.value == Conn.Waiting
+        if (demo) leaveDemo()
+        if (s is DemoCarSource) _trip.value = Trip()
         loop?.cancel()
         source?.stop()
         if (!waiting) DriveService.stop(getApplication())
@@ -475,8 +507,9 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun accumulateTrip(d: CarData, dtSec: Double) {
         if (dtSec <= 0 || dtSec > 10) return
-        totalKm += (d.speed ?: 0.0) * dtSec / 3600.0
-        if (totalKm - savedKm > 0.1) { repairStore.totalKm = totalKm; savedKm = totalKm; refreshOdometer() }
+        if (demo) demoKm += (d.speed ?: 0.0) * dtSec / 3600.0
+        else totalKm += (d.speed ?: 0.0) * dtSec / 3600.0
+        if (!demo && totalKm - savedKm > 0.1) { repairStore.totalKm = totalKm; savedKm = totalKm; refreshOdometer() }
         _trip.update { t ->
             t.copy(
                 km = t.km + (d.speed ?: 0.0) * dtSec / 3600.0,
@@ -605,20 +638,20 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
                 else -> list[i] = r.copy(lastSeen = now)
             }
         }
-        if (list != _history.value) { _history.value = list; repairStore.saveHistory(list) }
+        if (list != _history.value) { _history.value = list; if (!demo) repairStore.saveHistory(list) }
     }
 
     private fun setHistoryStatus(codes: Collection<String>, from: Set<FaultRecord.Status>, to: FaultRecord.Status) {
         val list = _history.value.map { if (it.code in codes && it.status in from) it.copy(status = to) else it }
         _history.value = list
-        repairStore.saveHistory(list)
+        if (!demo) repairStore.saveHistory(list)
     }
 
     private fun updateRepair(seen: List<String>, monitors: List<com.patrolmode.obd.Monitor>?) {
         val r = _repair.value ?: return
         if (r.result != RepairCheck.Result.CHECKING) return
         val came = seen.filter { it in r.codes }
-        var next = r.copy(kmDriven = totalKm - r.startKm, monitors = monitors ?: r.monitors, cameBack = came)
+        var next = r.copy(kmDriven = kmNow() - r.startKm, monitors = monitors ?: r.monitors, cameBack = came)
         val ar = _arabic.value
         if (came.isNotEmpty()) {
             next = next.copy(result = RepairCheck.Result.FAILED)
@@ -629,7 +662,7 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
             speak(if (ar) "مبروك، التصليح تأكد. كل الفحوصات سليمة." else "Repair confirmed. All self-tests passed.")
         }
         _repair.value = next
-        repairStore.saveCheck(next)
+        if (!demo) repairStore.saveCheck(next)
     }
 
     /**
@@ -643,9 +676,9 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
             val ok = adapterLock.withLock { runCatching { s.clearFaults() }.getOrDefault(false) }
             if (ok) {
                 setHistoryStatus(codes, setOf(FaultRecord.Status.ACTIVE, FaultRecord.Status.RETURNED), FaultRecord.Status.VERIFYING)
-                val check = RepairCheck(codes = codes, startedAt = System.currentTimeMillis(), startKm = totalKm)
+                val check = RepairCheck(codes = codes, startedAt = System.currentTimeMillis(), startKm = kmNow())
                 _repair.value = check
-                repairStore.saveCheck(check)
+                if (!demo) repairStore.saveCheck(check)
             }
             checkFaults(s)
             onDone(ok)
@@ -706,7 +739,9 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
 
     fun labClear() { _labLog.value = "" }
 
-    fun dismissRepairCheck() { _repair.value = null; repairStore.saveCheck(null) }
+    fun clearHistory() { _history.value = emptyList(); if (!demo) repairStore.saveHistory(emptyList()) }
+
+    fun dismissRepairCheck() { _repair.value = null; if (!demo) repairStore.saveCheck(null) }
 
     fun refreshFaults() {
         val s = source ?: return

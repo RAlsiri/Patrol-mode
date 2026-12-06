@@ -127,6 +127,11 @@ class Settings(context: Context) {
             .putInt("atfByte", v.byteIndex).putFloat("atfScale", v.scale.toFloat())
             .putFloat("atfOffset", v.offset.toFloat()).apply()
 
+    /** One-time clean-up of data the demo saved in older versions. */
+    var demoDataCleaned: Boolean
+        get() = p.getBoolean("demoCleaned1", false)
+        set(v) = p.edit().putBoolean("demoCleaned1", v).apply()
+
     /** Best performance results (0 = none yet). */
     var bestT100: Float
         get() = p.getFloat("best100", 0f)
