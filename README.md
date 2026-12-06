@@ -53,3 +53,9 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`
 ## Roadmap
 - Find gearbox temperature request on the car (use Settings → Lab)
 - Optional automatic AI diagnosis
+
+## Auto check on every start + live health lights (v0.7.0)
+- Every time the car starts, the app connects and runs a full check by itself: fault codes (stored, pending, permanent), the car's self-tests, engine sensors, battery and fuel mix, tyres, and service due. The result is spoken in Emirati Arabic.
+- While driving, the main screen shows one traffic light per system (engine, gearbox, battery, fuel & air, exhaust & self-tests, tyres, other modules, service): 🟢 OK, 🟡 check soon, 🔴 stop safely.
+- With "wait for the car" on, the app waits in the background when the car is off and reconnects as soon as the adapter wakes up.
+- Optional: pick the Patrol's own Bluetooth (radio/hands-free) so the app wakes up the moment the phone joins the car, even if it was closed.
