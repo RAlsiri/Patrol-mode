@@ -5,3 +5,4 @@ local.properties
 .idea/
 .kotlin/
 PatrolMode-0.1.0.apk
+PatrolMode-*.apk

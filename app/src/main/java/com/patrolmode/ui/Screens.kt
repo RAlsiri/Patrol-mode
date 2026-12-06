@@ -125,19 +125,19 @@ fun DashboardScreen(vm: CarViewModel) {
         )
         Grid2(
             { ArcGauge(tr("Engine temp", "حرارة المحرك"), d?.coolant, "°C", 40.0, 130.0, it, warn = 103.0, danger = 110.0) },
-            { ArcGauge(tr("Gearbox temp", "حرارة القير"), d?.atf, "°C", 40.0, 140.0, it, warn = 105.0, danger = 120.0) },
+            { ArcGauge(tr("Gearbox temp", "حرارة الجير"), d?.atf, "°C", 40.0, 140.0, it, warn = 105.0, danger = 120.0) },
         )
         Grid2(
             { Stat(tr("Battery", "البطارية"), d?.voltage?.let { "%.1f V".format(it) } ?: "--", it) },
-            { Stat(tr("Fuel", "البنزين"), d?.fuelLevel?.let { "${it.roundToInt()}%" } ?: "--", it) },
+            { Stat(tr("Fuel", "البترول"), d?.fuelLevel?.let { "${it.roundToInt()}%" } ?: "--", it) },
         )
         Grid2(
             { Stat(tr("Oil temp", "حرارة الزيت"), d?.oil?.let { "${it.roundToInt()}°C" } ?: "--", it) },
-            { Stat(tr("Outside", "الجو"), d?.ambient?.let { "${it.roundToInt()}°C" } ?: "--", it) },
+            { Stat(tr("Outside", "حرارة الجو"), d?.ambient?.let { "${it.roundToInt()}°C" } ?: "--", it) },
         )
         Grid2(
             { Stat(tr("Engine load", "حمل المحرك"), d?.load?.let { "${it.roundToInt()}%" } ?: "--", it) },
-            { Stat(tr("Fuel use now", "الاستهلاك الآن"), d?.fuelLph?.let { "%.1f L/h".format(it) } ?: "--", it) },
+            { Stat(tr("Fuel use now", "الاستهلاك الحين"), d?.fuelLph?.let { "%.1f L/h".format(it) } ?: "--", it) },
         )
         SectionTitle(tr("V8 health", "صحة المحرك V8"))
         Grid2(
@@ -151,13 +151,13 @@ fun DashboardScreen(vm: CarViewModel) {
         val count = faults.all.size
         Stat(
             tr("Fault codes", "أكواد الأعطال"),
-            if (count == 0) tr("None ✓", "لا يوجد ✓") else tr("$count found – open Faults tab", "$count – افتح صفحة الأعطال"),
+            if (count == 0) tr("None ✓", "ماشي ✓") else tr("$count found – open Faults tab", "$count – افتح صفحة الأعطال"),
             color = if (count == 0) Palette.ok else Palette.watch,
         )
         if (d?.atf == null) {
             Text(
                 tr("Gearbox temperature needs the Nissan transmission request, which we set up in the car after the adapter arrives (Settings → Gearbox temp).",
-                    "حرارة القير تحتاج أمر نيسان الخاص، بنضبطه في السيارة بعد وصول القطعة (الإعدادات ← حرارة القير)."),
+                    "حرارة الجير تبا أمر نيسان الخاص، بنضبطه في السيارة بعد ما توصل القطعة (الإعدادات ← حرارة الجير)."),
                 color = Palette.dim, fontSize = 12.sp,
             )
         }
@@ -189,17 +189,17 @@ fun FaultsScreen(vm: CarViewModel) {
     Page {
         SectionTitle(tr("Fault codes", "أكواد الأعطال"))
         Text(
-            tr("Checked automatically every 30 seconds.", "يتم الفحص تلقائياً كل 30 ثانية."),
+            tr("Checked automatically every 30 seconds.", "التطبيق يفحص بروحه كل 30 ثانية."),
             color = Palette.dim, fontSize = 13.sp,
         )
         when (d?.milOn) {
-            true -> Text(tr("Check-engine light: ON", "لمبة المكينة: شغالة"), color = Palette.watch, fontWeight = FontWeight.Bold)
-            false -> Text(tr("Check-engine light: off", "لمبة المكينة: طافية"), color = Palette.ok)
+            true -> Text(tr("Check-engine light: ON", "ليت المكينة: شغّال"), color = Palette.watch, fontWeight = FontWeight.Bold)
+            false -> Text(tr("Check-engine light: off", "ليت المكينة: مب شغّال"), color = Palette.ok)
             null -> {}
         }
         if (faults.all.isEmpty()) {
             Card(Modifier.fillMaxWidth()) {
-                Text(tr("No fault codes. ✓", "لا توجد أعطال. ✓"), color = Palette.ok, fontSize = 18.sp)
+                Text(tr("No fault codes. ✓", "ماشي أعطال. ✓"), color = Palette.ok, fontSize = 18.sp)
             }
         }
         fun kind(code: String) = when (code) {
@@ -224,14 +224,14 @@ fun FaultsScreen(vm: CarViewModel) {
         Button(
             onClick = { ClaudeReport.send(ctx, ClaudeReport.build(faults, d, odo, ar)) },
             modifier = Modifier.fillMaxWidth().height(56.dp),
-        ) { Text(tr("🤖  Ask Claude: what, how, cost, where", "🤖  اسأل Claude: وش العطل، الحل، التكلفة، وين"), fontSize = 16.sp) }
+        ) { Text(tr("🤖  Ask Claude: what, how, cost, where", "🤖  اسأل Claude: شو العطل، شو الحل، كم يكلف، وين"), fontSize = 16.sp) }
         Text(
             tr("Opens your Claude app with a full report (no chassis number is sent). The report is also copied, so you can paste it if needed.",
-                "يفتح تطبيق Claude مع تقرير كامل (بدون رقم القاعدة). التقرير ينسخ أيضاً لو احتجت تلصقه."),
+                "يفتح تطبيق Claude ويّا تقرير كامل (بدون رقم الشاصي). التقرير ينسخ بعد، لو تبا تلصقه."),
             color = Palette.dim, fontSize = 12.sp,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = vm::refreshFaults, modifier = Modifier.weight(1f)) { Text(tr("Scan now", "افحص الآن")) }
+            OutlinedButton(onClick = vm::refreshFaults, modifier = Modifier.weight(1f)) { Text(tr("Scan now", "افحص الحين")) }
             OutlinedButton(
                 onClick = { confirmClear = true }, modifier = Modifier.weight(1f),
                 enabled = faults.all.isNotEmpty(),
@@ -246,7 +246,7 @@ fun FaultsScreen(vm: CarViewModel) {
             title = { Text(tr("Clear fault codes?", "مسح أكواد الأعطال؟")) },
             text = {
                 Text(tr("This turns off the check-engine light but does NOT fix the problem. Ask Claude first. Do this with the engine off and ignition ON.",
-                    "هذا يطفي لمبة المكينة لكن ما يصلح العطل. اسأل Claude أول. سوّها والمحرك طافي والسويتش شغال."))
+                    "هذا يبنّد ليت المكينة بس ما يصلّح العطل. اسأل Claude أول. سوّها والمكينة مطفّية والسويتش شغّال."))
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -305,27 +305,27 @@ fun DesertScreen(vm: CarViewModel) {
         )
         if (abs(r) > 25) {
             Card(Modifier.fillMaxWidth()) {
-                Text(tr("⚠️ Side tilt is high. Turn straight down the dune.", "⚠️ الميلان الجانبي عالي. لف مع النزلة مستقيم."),
+                Text(tr("⚠️ Side tilt is high. Turn straight down the dune.", "⚠️ الميلان الجانبي وايد. لفّ ونزّل عدل مع الطعس."),
                     color = Palette.stop, fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
         }
         OutlinedButton(onClick = { zeroPitch = pitch; zeroRoll = roll }, modifier = Modifier.fillMaxWidth()) {
-            Text(tr("Set zero (park on flat ground first)", "تصفير (وقف على أرض مستوية أول)"))
+            Text(tr("Set zero (park on flat ground first)", "تصفير (وقّف على أرض مستوية أول)"))
         }
         Grid2(
             { ArcGauge(tr("Engine temp", "حرارة المحرك"), d?.coolant, "°C", 40.0, 130.0, it, warn = 103.0, danger = 110.0) },
-            { ArcGauge(tr("Gearbox temp", "حرارة القير"), d?.atf, "°C", 40.0, 140.0, it, warn = 105.0, danger = 120.0) },
+            { ArcGauge(tr("Gearbox temp", "حرارة الجير"), d?.atf, "°C", 40.0, 140.0, it, warn = 105.0, danger = 120.0) },
         )
         Grid2(
             { Stat(tr("Oil temp", "حرارة الزيت"), d?.oil?.let { "${it.roundToInt()}°C" } ?: "--", it) },
             { Stat(tr("Engine load", "حمل المحرك"), d?.load?.let { "${it.roundToInt()}%" } ?: "--", it) },
         )
-        SectionTitle(tr("Before the dunes", "قبل ما تدخل الطعوس"))
+        SectionTitle(tr("Before the dunes", "قبل لا تدخل الطعوس"))
         listOf(
-            "Lower tyre pressure (commonly 15–20 psi for sand) and re-inflate before the road." to "نزّل هواء الكفرات (عادة 15–20 psi للرمل) وارجع عبّيها قبل الشارع.",
-            "Switch to 4H/4L as needed; turn VDC off only in soft sand." to "حوّل على 4H أو 4L حسب الحاجة، وطفي VDC بس في الرمل الناعم.",
-            "Recovery gear: shovel, tow strap, shackles, compressor." to "عدة السحب: مجرفة، حبل سحب، شنكل، كمبروسر.",
-            "Water and fuel for the trip; never go alone." to "ماي وبنزين يكفي، ولا تروح بروحك.",
+            "Lower tyre pressure (commonly 15–20 psi for sand) and re-inflate before the road." to "نزّل هوا التواير (عادةً 15–20 psi للرمل) ورجّع عبّيها قبل الشارع.",
+            "Switch to 4H/4L as needed; turn VDC off only in soft sand." to "حوّل على 4H أو 4L على حسب الحاجة، وبنّد الـVDC بس في الرمل الناعم.",
+            "Recovery gear: shovel, tow strap, shackles, compressor." to "عدّة السحب: هيب، حبل سحب، شناكل، كمبروسر.",
+            "Water and fuel for the trip; never go alone." to "ماي وبترول يكفي، ولا تطلع البر بروحك.",
         ).forEach { (en, ar) -> Text("• " + tr(en, ar), color = Palette.text, fontSize = 14.sp) }
     }
 }
@@ -356,20 +356,20 @@ fun TripScreen(vm: CarViewModel) {
     val price = vm.settings.fuelPrice
     var odoText by remember(odo) { mutableStateOf(if (odo > 0) odo.toString() else "") }
     Page {
-        SectionTitle(tr("This trip", "هذي الرحلة"))
+        SectionTitle(tr("This trip", "هالرحلة"))
         Grid2(
             { Stat(tr("Distance", "المسافة"), "%.1f km".format(t.km), it) },
-            { Stat(tr("Fuel cost", "تكلفة البنزين"), "%.2f AED".format(t.litres * price), it, Palette.gold) },
+            { Stat(tr("Fuel cost", "تكلفة البترول"), "%.2f AED".format(t.litres * price), it, Palette.gold) },
         )
         Grid2(
-            { Stat(tr("Fuel used", "البنزين المستهلك"), "%.1f L".format(t.litres), it) },
+            { Stat(tr("Fuel used", "البترول المستهلك"), "%.1f L".format(t.litres), it) },
             { Stat(tr("Average", "المعدل"), t.lPer100?.let { "%.1f L/100km".format(it) } ?: "--", it) },
         )
         Grid2(
             { Stat(tr("Max engine temp", "أعلى حرارة محرك"), t.maxCoolant?.let { "${it.roundToInt()}°C" } ?: "--", it) },
             { Stat(tr("Max speed", "أعلى سرعة"), "${t.maxSpeed.roundToInt()} km/h", it) },
         )
-        Text(tr("Fuel figures are estimated from the air-flow sensor.", "أرقام البنزين تقديرية من حساس الهواء."), color = Palette.dim, fontSize = 12.sp)
+        Text(tr("Fuel figures are estimated from the air-flow sensor.", "أرقام البترول تقريبية من حساس الهوا."), color = Palette.dim, fontSize = 12.sp)
         OutlinedButton(onClick = vm::resetTrip, modifier = Modifier.fillMaxWidth()) { Text(tr("Start new trip", "رحلة جديدة")) }
 
         SectionTitle(tr("Service tracker", "متابعة الصيانة"))
@@ -405,7 +405,7 @@ fun TripScreen(vm: CarViewModel) {
             }
         }
         Text(tr("Intervals are suggested for hot, dusty use. Check your Nissan service booklet.",
-            "المدد مقترحة للاستخدام الحار والغبار. راجع كتيب صيانة نيسان."), color = Palette.dim, fontSize = 12.sp)
+            "المدد مقترحة للحر والغبار. راجع كتيّب صيانة نيسان."), color = Palette.dim, fontSize = 12.sp)
     }
 }
 
@@ -446,7 +446,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         }
         Text(
             tr("First pair the OBDLink MX+ in Android Bluetooth settings (press its button, PIN 1234 if asked), then choose it here.",
-                "أول اقرن OBDLink MX+ من إعدادات البلوتوث في الجوال (اضغط زر القطعة، الرمز 1234 لو طلب)، بعدين اختارها هنا."),
+                "أول شي اقرن OBDLink MX+ من إعدادات البلوتوث في التيلفون (اضغط زر القطعة، والرمز 1234 لو طلبه)، وبعدين اختارها هني."),
             color = Palette.dim, fontSize = 12.sp,
         )
 
@@ -455,13 +455,13 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
             label = { Text(tr("Speed alert (km/h, 0 = off)", "تنبيه السرعة (كم/س، 0 = إيقاف)")) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(fuel, { fuel = it; it.toFloatOrNull()?.let { v -> s.fuelPrice = v } },
-            label = { Text(tr("Fuel price (AED per litre)", "سعر البنزين (درهم للتر)")) },
+            label = { Text(tr("Fuel price (AED per litre)", "سعر البترول (درهم للتر)")) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
 
-        SectionTitle(tr("Gearbox temp (advanced)", "حرارة القير (متقدم)"))
+        SectionTitle(tr("Gearbox temp (advanced)", "حرارة الجير (متقدم)"))
         Text(
             tr("Nissan does not publish this request. We will find the right values together in the car. Leave the command empty to disable.",
-                "نيسان ما تنشر هذا الأمر. بنلقى القيم الصحيحة مع بعض في السيارة. خل الأمر فاضي للإيقاف."),
+                "نيسان ما تنشر هالأمر. بنحصّل القيم الصح سوا في السيارة. خلّ الأمر فاضي عشان توقفه."),
             color = Palette.dim, fontSize = 12.sp,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -477,7 +477,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save (reconnect to apply)", "حفظ (أعد الاتصال للتطبيق)")) }
 
         Spacer(Modifier.height(20.dp))
-        Text("Patrol Mode 0.1.0", color = Palette.dim, fontSize = 12.sp)
+        Text("Patrol Mode 0.1.1", color = Palette.dim, fontSize = 12.sp)
     }
 
     if (showPicker) {
@@ -488,7 +488,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
             title = { Text(tr("Paired devices", "الأجهزة المقترنة")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (devices.isEmpty()) Text(tr("No paired devices. Pair the adapter in Bluetooth settings first.", "ما فيه أجهزة مقترنة. اقرن القطعة من إعدادات البلوتوث أول."))
+                    if (devices.isEmpty()) Text(tr("No paired devices. Pair the adapter in Bluetooth settings first.", "ماشي أجهزة مقترنة. اقرن القطعة من إعدادات البلوتوث أول."))
                     devices.forEach { dev ->
                         val name = runCatching { dev.name }.getOrNull() ?: dev.address
                         Text(

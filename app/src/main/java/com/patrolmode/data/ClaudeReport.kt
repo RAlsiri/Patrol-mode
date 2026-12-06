@@ -37,7 +37,7 @@ object ClaudeReport {
             """.trimIndent()
         } ?: "Live readings: not available."
 
-        val lang = if (arabic) "Answer in Arabic (Gulf-friendly, simple words)." else "Answer in English."
+        val lang = if (arabic) "Answer in Emirati Arabic dialect (UAE local, simple words), not Saudi or formal Arabic." else "Answer in English."
         return """
             I need a car diagnosis. $lang
 
