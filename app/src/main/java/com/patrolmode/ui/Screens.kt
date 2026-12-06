@@ -640,7 +640,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save (reconnect to apply)", "حفظ (أعد الاتصال للتطبيق)")) }
 
         Spacer(Modifier.height(20.dp))
-        Text("Patrol Mode 0.7.1", color = Palette.dim, fontSize = 12.sp)
+        Text("Patrol Mode 0.7.2", color = Palette.dim, fontSize = 12.sp)
     }
 
     if (showPicker) {
@@ -787,21 +787,24 @@ private fun LabTool(vm: CarViewModel) {
     var open by remember { mutableStateOf(false) }
     var header by remember { mutableStateOf("7E1") }
     var cmd by remember { mutableStateOf("") }
-    TextButton(onClick = { open = !open }) { Text(tr("🧪 Lab: find gearbox temperature", "🧪 المختبر: نحصّل حرارة الجير")) }
+    TextButton(onClick = { open = !open }) { Text(tr("🧪 Lab: find gearbox temp and tyre pressure", "🧪 المختبر: نحصّل حرارة الجير وهوا التواير")) }
     if (!open) return
     Card(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(tr("1) Engine cold: tap Scan.  2) Drive 20 minutes, tap Scan again.  3) Tap Copy and send the result to Claude.",
                 "1) والمكينة باردة: اضغط افحص.  2) سوق 20 دقيقة واضغط افحص مرة ثانية.  3) اضغط نسخ وارسل النتيجة لـClaude."),
                 color = Palette.text, fontSize = 13.sp)
+            // Two buttons per row: four in one row squeezed the Arabic into one letter per line.
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = vm::labScanTransmission, modifier = Modifier.weight(1f)) { Text(tr("Scan gearbox", "افحص الجير")) }
-                Button(onClick = vm::labScanTires, modifier = Modifier.weight(1f)) { Text(tr("Scan tyres", "افحص التواير")) }
+                Button(onClick = vm::labScanTransmission, modifier = Modifier.weight(1f)) { Text(tr("Scan gearbox", "افحص الجير"), maxLines = 1) }
+                Button(onClick = vm::labScanTires, modifier = Modifier.weight(1f)) { Text(tr("Scan tyres", "افحص التواير"), maxLines = 1) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = {
                     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     cm.setPrimaryClip(android.content.ClipData.newPlainText("Patrol lab", log))
-                }, modifier = Modifier.weight(1f)) { Text(tr("Copy", "نسخ")) }
-                OutlinedButton(onClick = vm::labClear, modifier = Modifier.weight(1f)) { Text(tr("Clear", "امسح")) }
+                }, modifier = Modifier.weight(1f)) { Text(tr("Copy", "نسخ"), maxLines = 1) }
+                OutlinedButton(onClick = vm::labClear, modifier = Modifier.weight(1f)) { Text(tr("Clear", "امسح"), maxLines = 1) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(header, { header = it.uppercase() }, label = { Text("Header") }, singleLine = true, modifier = Modifier.weight(1f))
