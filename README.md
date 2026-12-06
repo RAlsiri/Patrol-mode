@@ -15,6 +15,7 @@ using an **OBDLink MX+** Bluetooth adapter. Arabic and English.
 - **Road:** prayer times (UAE method, phone GPS, offline) with Hijri date and voice reminder; Google Maps / Waze shortcuts, saved places, offline-map guide
 - **Repair check:** after a fix, clear codes and re-scan while driving until the self-tests confirm the repair; fault history
 - **Odometer:** read from the car if supported, otherwise entered once and advanced automatically
+- **Tyre pressure:** 4 wheels in PSI or bar, door-sticker targets, low/high warnings, sand mode (needs the car TPMS request, found with the Lab)
 - **Trip:** distance, fuel used, cost in AED, average L/100km, max temps
 - **Official petrol price:** updated automatically each month from ADNOC (UAE Fuel Price Committee), pick Super 98 / Special 95 / E-Plus 91
 - **Service tracker:** oil, filters, ATF, diffs, coolant, plugs, with editable intervals
