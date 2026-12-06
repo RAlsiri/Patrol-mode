@@ -57,8 +57,8 @@ fun HealthCard(vm: CarViewModel, openFaults: () -> Unit) {
     if (conn is Conn.Waiting || (conn == Conn.Off && health == null)) {
         Card(Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(if (conn is Conn.Waiting) tr("🚗 Waiting for the car to start…", "🚗 بانتظار تشغيل السيارة…")
-                    else tr("🚗 Car health", "🚗 صحة السيارة"), color = Palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(if (conn is Conn.Waiting) tr("Waiting for the car to start…", "بانتظار تشغيل السيارة…")
+                    else tr("Car health", "صحة السيارة"), color = Palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Text(if (conn is Conn.Waiting)
                         tr("As soon as you start the engine the app connects and runs a full check by itself. You can lock the phone.",
                             "أول ما تشغّل السيارة، التطبيق بيتصل ويسوي فحص كامل بروحه. عادي تقفل التيلفون.")

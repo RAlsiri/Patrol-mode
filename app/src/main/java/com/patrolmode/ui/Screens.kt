@@ -352,7 +352,10 @@ private fun FaultHistory(vm: CarViewModel) {
     if (history.isEmpty()) return
     val ar = LocalArabic.current
     val fmt = remember { java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.US) }
+    var confirm by remember { mutableStateOf(false) }
     SectionTitle(tr("Fault history", "سجل الأعطال"))
+    Text(tr("Only faults found in your real car are saved here (never the demo).",
+            "هني ينحفظ بس الأعطال اللي طلعت في سيارتك فعلياً (مب التجربة)."), color = Palette.dim, fontSize = 12.sp)
     history.asReversed().take(20).forEach { h ->
         val c = when (h.status) {
             FaultRecord.Status.FIXED -> Palette.ok
@@ -368,6 +371,15 @@ private fun FaultHistory(vm: CarViewModel) {
             }
         }
     }
+    TextButton(onClick = { confirm = true }) { Text(tr("Clear history", "امسح السجل"), color = Palette.dim) }
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text(tr("Clear fault history?", "تبا تمسح سجل الأعطال؟")) },
+        text = { Text(tr("This only clears the list in the app. It does not clear codes in the car.",
+                "هذا يمسح القائمة في التطبيق بس، ما يمسح الأكواد من السيارة.")) },
+        confirmButton = { TextButton(onClick = { vm.clearHistory(); confirm = false }) { Text(tr("Clear", "امسح")) } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text(tr("Cancel", "إلغاء")) } },
+    )
 }
 
 /* ---------------- Desert mode ---------------- */
@@ -644,7 +656,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save (reconnect to apply)", "حفظ (أعد الاتصال للتطبيق)")) }
 
         Spacer(Modifier.height(20.dp))
-        Text("Patrol Mode 0.8.0", color = Palette.dim, fontSize = 12.sp)
+        Text("Patrol Mode 0.8.1", color = Palette.dim, fontSize = 12.sp)
     }
 
     if (showPicker) {
