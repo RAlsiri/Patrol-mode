@@ -37,6 +37,8 @@ interface CarSource {
     suspend fun readiness(): List<Monitor>?
     /** Odometer in km if the car reports it over OBD, else null. */
     suspend fun odometer(): Double?
+    /** Raw request to one module, for finding manufacturer data. Null when not supported (demo). */
+    suspend fun raw(header: String, command: String): String?
     suspend fun vin(): String?
     fun stop()
 }
@@ -92,6 +94,8 @@ class RealCarSource(
     override suspend fun clearFaults() = elm.clearDtcs()
     override suspend fun readiness() = runCatching { elm.readiness() }.getOrNull()
     override suspend fun odometer() = runCatching { elm.read(Pid.ODOMETER) }.getOrNull()
+    override suspend fun raw(header: String, command: String): String? =
+        runCatching { elm.raw(header, command) }.getOrElse { "ERROR: ${it.message}" }
     override suspend fun vin() = elm.vin()
     override fun stop() = elm.close()
 }
@@ -139,5 +143,6 @@ class DemoCarSource : CarSource {
     }
     override suspend fun vin() = "DEMO0000000000000"
     override suspend fun odometer(): Double? = null
+    override suspend fun raw(header: String, command: String): String? = null
     override fun stop() {}
 }

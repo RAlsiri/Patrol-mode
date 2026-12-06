@@ -56,6 +56,7 @@ fun RoadScreen(vm: CarViewModel, requestLocation: (() -> Unit) -> Unit) {
     ) {
         PrayerCard(vm)
         MapsCard(vm)
+        MusicCard()
     }
 }
 
@@ -246,5 +247,28 @@ fun BackToStartCard(vm: CarViewModel, requestLocation: (() -> Unit) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedButton(onClick = { vm.markStartPoint() }, modifier = Modifier.weight(1f)) { Text(tr("Mark again", "حط علامة جديدة")) }
         OutlinedButton(onClick = vm::clearStartPoint, modifier = Modifier.weight(1f)) { Text(tr("Clear", "امسح")) }
+    }
+}
+
+/* ---------------- Music ---------------- */
+
+@Composable
+private fun MusicCard() {
+    val ctx = LocalContext.current
+    SectionTitle(tr("Music", "الأغاني والراديو"))
+    Text(tr("Controls the app that is playing (Spotify, Anghami, YouTube Music…).", "يتحكم في التطبيق الشغّال (سبوتيفاي، أنغامي، يوتيوب ميوزك…)."),
+        color = Palette.dim, fontSize = 12.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        listOf("⏮" to { com.patrolmode.data.Media.previous(ctx) }, "⏯" to { com.patrolmode.data.Media.playPause(ctx) },
+            "⏭" to { com.patrolmode.data.Media.next(ctx) }).forEach { (label, action) ->
+            Button(onClick = action, modifier = Modifier.weight(1f).height(72.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Palette.card, contentColor = Palette.text)) {
+                Text(label, fontSize = 30.sp)
+            }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedButton(onClick = { com.patrolmode.data.Media.volumeDown(ctx) }, modifier = Modifier.weight(1f).height(52.dp)) { Text("🔉  −", fontSize = 18.sp) }
+        OutlinedButton(onClick = { com.patrolmode.data.Media.volumeUp(ctx) }, modifier = Modifier.weight(1f).height(52.dp)) { Text("🔊  +", fontSize = 18.sp) }
     }
 }
