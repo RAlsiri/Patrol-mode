@@ -136,8 +136,8 @@ fun Stat(label: String, value: String, modifier: Modifier = Modifier, color: Col
 fun SeverityBadge(s: Severity) {
     val (en, ar) = when (s) {
         Severity.OK -> "OK" to "سليم"
-        Severity.WATCH -> "Service soon" to "افحص قريباً"
-        Severity.STOP -> "STOP safely" to "وقف بأمان"
+        Severity.WATCH -> "Service soon" to "شيّك عليها قريب"
+        Severity.STOP -> "STOP safely" to "وقّف بأمان"
     }
     Box(
         Modifier.background(severityColor(s).copy(alpha = 0.18f), RoundedCornerShape(50))
