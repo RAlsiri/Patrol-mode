@@ -25,8 +25,8 @@ object Rules {
         val out = mutableListOf<Alert>()
         if (sand) {
             if ((d.speed ?: 0.0) > 80) out += Alert("sand", Severity.WATCH,
-                "Sand pressure: keep under 80 km/h and re-inflate before the highway.",
-                "هوا التواير منزّل للرمل: لا تزيد عن 80، وعبّيها قبل الشارع.")
+                "Tyres are lowered for sand: keep your speed under 80 km/h and re-inflate before the highway.",
+                "هوا التواير منزّل للرمل: لا تزيد سرعتك عن 80 كم/س، وعبّي التواير قبل الشارع.")
             return out
         }
         t.forEachIndexed { i, p ->
