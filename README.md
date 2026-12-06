@@ -6,7 +6,7 @@ using an **OBDLink MX+** Bluetooth adapter. Arabic and English.
 ## Features (v0.1)
 - **Dashboard:** speed, RPM, engine/oil/gearbox temperature, battery, fuel, engine load, live fuel use
 - **V8 health:** fuel trims for both banks, ignition timing, intake air
-- **Fault codes:** scanned every 30 s, explained offline in Arabic/English with a severity level
+- **Fault codes:** scanned every 30 s; offline repair guide for each code (can I drive, likely causes, what to do, where, when, rough cost in AED) in Arabic/English, about 100 codes including Nissan-specific ones
   (OK / service soon / stop safely), spoken alert on a new code
 - **Ask Claude:** one tap opens the Claude app with a full diagnosis request
   (what, how serious, how to fix, cost in AED, where, when). No chassis number is sent.
