@@ -28,6 +28,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import com.patrolmode.data.FaultRecord
+import com.patrolmode.data.RepairCheck
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -184,6 +187,7 @@ fun FaultsScreen(vm: CarViewModel) {
     val ar = LocalArabic.current
     val ctx = LocalContext.current
     var confirmClear by remember { mutableStateOf(false) }
+    var confirmFixed by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
 
     Page {
@@ -230,14 +234,44 @@ fun FaultsScreen(vm: CarViewModel) {
                 "يفتح تطبيق Claude ويّا تقرير كامل (بدون رقم الشاصي). التقرير ينسخ بعد، لو تبا تلصقه."),
             color = Palette.dim, fontSize = 12.sp,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = vm::refreshFaults, modifier = Modifier.weight(1f)) { Text(tr("Scan now", "افحص الحين")) }
-            OutlinedButton(
-                onClick = { confirmClear = true }, modifier = Modifier.weight(1f),
-                enabled = faults.all.isNotEmpty(),
-            ) { Text(tr("Clear codes", "مسح الأكواد")) }
+        OutlinedButton(onClick = vm::refreshFaults, modifier = Modifier.fillMaxWidth()) { Text(tr("Scan now", "افحص الحين")) }
+
+        val repair by vm.repair.collectAsState()
+        repair?.let { RepairCard(it, vm) }
+
+        if (faults.all.isNotEmpty()) {
+            Button(
+                onClick = { confirmFixed = true },
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Palette.ok),
+            ) { Text(tr("🔧  Fixed it? Re-scan and confirm", "🔧  صلّحت العطل؟ افحص وتأكد"), fontSize = 16.sp) }
+            TextButton(onClick = { confirmClear = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(tr("Only clear codes (no repair check)", "مسح الأكواد بس (بدون تأكيد تصليح)"), color = Palette.dim)
+            }
         }
         msg?.let { Text(it, color = Palette.dim) }
+
+        FaultHistory(vm)
+    }
+
+    if (confirmFixed) {
+        AlertDialog(
+            onDismissRequest = { confirmFixed = false },
+            title = { Text(tr("Confirm the repair", "تأكيد التصليح")) },
+            text = {
+                Text(tr("The app will clear the codes, then keep re-scanning while you drive. The car re-runs its self-tests during normal driving (city and highway, about 1–2 days). " +
+                        "If a code comes back you will hear a warning; when all self-tests pass the repair is confirmed.\n\nDo this with the ignition ON.",
+                    "التطبيق بيمسح الأكواد، وبعدين بيفحص مرة ثانية وانت تسوق. السيارة تعيد فحوصاتها الذاتية مع السواقة العادية (داخل المدينة وعلى الشارع، تقريباً يوم أو يومين). " +
+                        "لو العطل رجع بتسمع تنبيه، ولو كل الفحوصات خلصت سليمة يتأكد التصليح.\n\nسوّها والسويتش شغّال."))
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmFixed = false
+                    vm.startRepairCheck { ok -> msg = if (ok) null else (if (ar) "ما قدرنا نمسح الأكواد" else "Could not clear codes") }
+                }) { Text(tr("Start", "ابدأ")) }
+            },
+            dismissButton = { TextButton(onClick = { confirmFixed = false }) { Text(tr("Cancel", "إلغاء")) } },
+        )
     }
 
     if (confirmClear) {
@@ -256,6 +290,69 @@ fun FaultsScreen(vm: CarViewModel) {
             },
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(tr("Cancel", "إلغاء")) } },
         )
+    }
+}
+
+@Composable
+private fun RepairCard(r: RepairCheck, vm: CarViewModel) {
+    val ar = LocalArabic.current
+    val (title, color) = when (r.result) {
+        RepairCheck.Result.CHECKING -> tr("Checking the repair…", "قاعدين نتأكد من التصليح…") to Palette.watch
+        RepairCheck.Result.FIXED -> tr("Repair confirmed ✓", "التصليح تأكد ✓") to Palette.ok
+        RepairCheck.Result.FAILED -> tr("Fault came back ✗", "العطل رجع ✗") to Palette.stop
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, color = color, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(tr("Codes: ", "الأكواد: ") + r.codes.joinToString(", "), color = Palette.text, fontSize = 14.sp)
+            if (r.result == RepairCheck.Result.CHECKING) {
+                val km = r.kmDriven.coerceAtLeast(0.0)
+                Text(
+                    tr("Driven: %.0f of %.0f km".format(km, RepairCheck.MIN_KM), "مسافة السواقة: %.0f من %.0f كم".format(km, RepairCheck.MIN_KM)),
+                    color = Palette.text, fontSize = 14.sp,
+                )
+                Text(
+                    if (r.monitors == null) tr("Self-tests: reading…", "الفحوصات الذاتية: نقرا…")
+                    else tr("Self-tests done: ${r.monitorsDone} of ${r.monitorsTotal}", "الفحوصات الذاتية الخالصة: ${r.monitorsDone} من ${r.monitorsTotal}"),
+                    color = Palette.text, fontSize = 14.sp,
+                )
+                r.monitors?.forEach { m ->
+                    Text((if (m.complete) "✓ " else "… ") + (if (ar) m.kind.ar else m.kind.en),
+                        color = if (m.complete) Palette.ok else Palette.dim, fontSize = 13.sp)
+                }
+            }
+            if (r.result == RepairCheck.Result.FAILED) {
+                Text(tr("Came back: ", "رجع: ") + r.cameBack.joinToString(", ") +
+                    tr(". Ask Claude with the new readings.", ". اسأل Claude مع القراءات الجديدة."), color = Palette.text, fontSize = 14.sp)
+            }
+            if (r.result != RepairCheck.Result.CHECKING) {
+                TextButton(onClick = vm::dismissRepairCheck) { Text(tr("Close", "إغلاق")) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FaultHistory(vm: CarViewModel) {
+    val history by vm.history.collectAsState()
+    if (history.isEmpty()) return
+    val ar = LocalArabic.current
+    val fmt = remember { java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.US) }
+    SectionTitle(tr("Fault history", "سجل الأعطال"))
+    history.asReversed().take(20).forEach { h ->
+        val c = when (h.status) {
+            FaultRecord.Status.FIXED -> Palette.ok
+            FaultRecord.Status.RETURNED -> Palette.stop
+            FaultRecord.Status.VERIFYING -> Palette.watch
+            FaultRecord.Status.ACTIVE -> Palette.gold
+        }
+        Row(Modifier.fillMaxWidth().background(Palette.card, RoundedCornerShape(12.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(h.code, color = Palette.gold, fontWeight = FontWeight.Bold, modifier = Modifier.width(70.dp))
+            Column(Modifier.weight(1f)) {
+                Text(if (ar) h.status.ar else h.status.en, color = c, fontSize = 14.sp)
+                Text(fmt.format(java.util.Date(h.firstSeen)), color = Palette.dim, fontSize = 12.sp)
+            }
+        }
     }
 }
 

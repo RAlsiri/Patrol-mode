@@ -49,6 +49,10 @@ class Elm327(private val t: ObdTransport) {
         return (d[0] and 0x80) != 0
     }
 
+    /** Self-test (readiness monitor) status. Null if unreadable. */
+    suspend fun readiness(): List<Monitor>? =
+        ObdParser.pidData(t.send("0101"), 1, 1)?.let { ObdParser.readiness(it) }
+
     suspend fun storedDtcs(): List<String> = ObdParser.dtcs(t.send("03", 5000), 3, isCan)
     suspend fun pendingDtcs(): List<String> = ObdParser.dtcs(t.send("07", 5000), 7, isCan)
     suspend fun permanentDtcs(): List<String> = ObdParser.dtcs(t.send("0A", 5000), 0x0A, isCan)

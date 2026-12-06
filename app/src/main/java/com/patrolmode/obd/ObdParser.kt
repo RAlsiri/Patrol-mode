@@ -101,4 +101,43 @@ object ObdParser {
         val clean = chars.filter { it.isLetterOrDigit() }
         return if (clean.length >= 17) clean.takeLast(17) else null
     }
+
+    /**
+     * Mode 01 PID 01 readiness monitors for a spark-ignition engine.
+     * Byte B bits 0-2 = supported (misfire, fuel, components), bits 4-6 = NOT complete.
+     * Byte C = supported, byte D = NOT complete (catalyst … EGR).
+     * Returns null for a diesel (B bit 3) or an unreadable reply.
+     */
+    fun readiness(data: List<Int>): List<Monitor>? {
+        if (data.size < 4) return null
+        val (_, b, c, d) = data
+        if ((b and 0x08) != 0) return null
+        val out = mutableListOf<Monitor>()
+        listOf(Monitor.Kind.MISFIRE, Monitor.Kind.FUEL, Monitor.Kind.COMPONENTS).forEachIndexed { i, k ->
+            if ((b shr i) and 1 == 1) out += Monitor(k, complete = (b shr (i + 4)) and 1 == 0)
+        }
+        listOf(
+            Monitor.Kind.CATALYST, Monitor.Kind.HEATED_CATALYST, Monitor.Kind.EVAP, Monitor.Kind.SECONDARY_AIR,
+            Monitor.Kind.AC, Monitor.Kind.O2_SENSOR, Monitor.Kind.O2_HEATER, Monitor.Kind.EGR,
+        ).forEachIndexed { i, k ->
+            if ((c shr i) and 1 == 1) out += Monitor(k, complete = (d shr i) and 1 == 0)
+        }
+        return out
+    }
+}
+
+data class Monitor(val kind: Kind, val complete: Boolean) {
+    enum class Kind(val en: String, val ar: String) {
+        MISFIRE("Misfire", "التقطيع"),
+        FUEL("Fuel system", "نظام الوقود"),
+        COMPONENTS("Components", "القطع والحساسات"),
+        CATALYST("Catalyst", "دبة التلوث"),
+        HEATED_CATALYST("Heated catalyst", "تسخين دبة التلوث"),
+        EVAP("EVAP (fuel vapour)", "أبخرة الوقود"),
+        SECONDARY_AIR("Secondary air", "الهوا الثانوي"),
+        AC("A/C refrigerant", "غاز الكنديشن"),
+        O2_SENSOR("Oxygen sensors", "حساسات الأكسجين"),
+        O2_HEATER("O2 sensor heaters", "سخانات حساسات الأكسجين"),
+        EGR("EGR / VVT", "EGR / VVT"),
+    }
 }

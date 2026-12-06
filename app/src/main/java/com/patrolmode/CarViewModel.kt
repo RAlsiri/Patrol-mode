@@ -25,6 +25,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import com.patrolmode.data.FaultRecord
+import com.patrolmode.data.RepairCheck
+import com.patrolmode.data.RepairStore
 
 sealed interface Conn {
     data object Off : Conn
@@ -102,6 +107,20 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
 
     fun fuelSettingsChanged() { _fuelPrice.value = settings.effectiveFuelPrice }
 
+    private val repairStore = RepairStore(app)
+
+    private val _history = MutableStateFlow(repairStore.loadHistory())
+    val history: StateFlow<List<FaultRecord>> = _history.asStateFlow()
+
+    private val _repair = MutableStateFlow(repairStore.loadCheck()?.let { it.copy(kmDriven = repairStore.totalKm - it.startKm) })
+    val repair: StateFlow<RepairCheck?> = _repair.asStateFlow()
+
+    private var totalKm = repairStore.totalKm
+    private var savedKm = totalKm
+
+    /** One request at a time on the adapter: polling, scans and clearing share it. */
+    private val adapterLock = Mutex()
+
     private var source: CarSource? = null
     private var loop: Job? = null
     private val lastSpoken = mutableMapOf<String, Long>()
@@ -151,7 +170,7 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
                 var lastPoll = System.currentTimeMillis()
                 var lastFaultCheck = 0L
                 while (isActive) {
-                    val d = s.poll()
+                    val d = adapterLock.withLock { s.poll() }
                     val now = System.currentTimeMillis()
                     merge(d)
                     accumulateTrip(d, (now - lastPoll) / 1000.0)
@@ -189,6 +208,8 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun accumulateTrip(d: CarData, dtSec: Double) {
         if (dtSec <= 0 || dtSec > 10) return
+        totalKm += (d.speed ?: 0.0) * dtSec / 3600.0
+        if (totalKm - savedKm > 0.1) { repairStore.totalKm = totalKm; savedKm = totalKm }
         _trip.update { t ->
             t.copy(
                 km = t.km + (d.speed ?: 0.0) * dtSec / 3600.0,
@@ -215,9 +236,14 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun checkFaults(s: CarSource) {
-        val f = runCatching { s.faults() }.getOrNull() ?: return
+        val (f, monitors) = adapterLock.withLock {
+            val faults = runCatching { s.faults() }.getOrNull() ?: return
+            faults to (if (_repair.value?.result == RepairCheck.Result.CHECKING) s.readiness() else null)
+        }
         val new = f.all - _faults.value.all.toSet()
         _faults.value = f
+        updateHistory(f.all)
+        updateRepair(f.all, monitors)
         if (new.isNotEmpty()) {
             val ar = _arabic.value
             val first = DtcLibrary.lookup(new.first())
@@ -228,6 +254,67 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun updateHistory(seen: List<String>) {
+        val now = System.currentTimeMillis()
+        val list = _history.value.toMutableList()
+        seen.forEach { code ->
+            val i = list.indexOfLast { it.code == code }
+            val r = list.getOrNull(i)
+            when {
+                r == null || r.status == FaultRecord.Status.FIXED -> list += FaultRecord(code, now, now, FaultRecord.Status.ACTIVE)
+                r.status == FaultRecord.Status.VERIFYING -> list[i] = r.copy(lastSeen = now, status = FaultRecord.Status.RETURNED)
+                else -> list[i] = r.copy(lastSeen = now)
+            }
+        }
+        if (list != _history.value) { _history.value = list; repairStore.saveHistory(list) }
+    }
+
+    private fun setHistoryStatus(codes: Collection<String>, from: Set<FaultRecord.Status>, to: FaultRecord.Status) {
+        val list = _history.value.map { if (it.code in codes && it.status in from) it.copy(status = to) else it }
+        _history.value = list
+        repairStore.saveHistory(list)
+    }
+
+    private fun updateRepair(seen: List<String>, monitors: List<com.patrolmode.obd.Monitor>?) {
+        val r = _repair.value ?: return
+        if (r.result != RepairCheck.Result.CHECKING) return
+        val came = seen.filter { it in r.codes }
+        var next = r.copy(kmDriven = totalKm - r.startKm, monitors = monitors ?: r.monitors, cameBack = came)
+        val ar = _arabic.value
+        if (came.isNotEmpty()) {
+            next = next.copy(result = RepairCheck.Result.FAILED)
+            speak(if (ar) "العطل ${came.first()} رجع. التصليح ما نفع." else "Fault ${came.first()} came back. The repair did not work.")
+        } else if (next.allMonitorsDone && next.kmDriven >= RepairCheck.MIN_KM && seen.isEmpty()) {
+            next = next.copy(result = RepairCheck.Result.FIXED)
+            setHistoryStatus(r.codes, setOf(FaultRecord.Status.VERIFYING), FaultRecord.Status.FIXED)
+            speak(if (ar) "مبروك، التصليح تأكد. كل الفحوصات سليمة." else "Repair confirmed. All self-tests passed.")
+        }
+        _repair.value = next
+        repairStore.saveCheck(next)
+    }
+
+    /**
+     * "I fixed it": clear the codes, then keep re-scanning while driving until the
+     * car's self-tests finish. Confirms the repair or reports the code came back.
+     */
+    fun startRepairCheck(onDone: (Boolean) -> Unit) {
+        val s = source ?: return onDone(false)
+        val codes = _faults.value.all
+        viewModelScope.launch {
+            val ok = adapterLock.withLock { runCatching { s.clearFaults() }.getOrDefault(false) }
+            if (ok) {
+                setHistoryStatus(codes, setOf(FaultRecord.Status.ACTIVE, FaultRecord.Status.RETURNED), FaultRecord.Status.VERIFYING)
+                val check = RepairCheck(codes = codes, startedAt = System.currentTimeMillis(), startKm = totalKm)
+                _repair.value = check
+                repairStore.saveCheck(check)
+            }
+            checkFaults(s)
+            onDone(ok)
+        }
+    }
+
+    fun dismissRepairCheck() { _repair.value = null; repairStore.saveCheck(null) }
+
     fun refreshFaults() {
         val s = source ?: return
         viewModelScope.launch { checkFaults(s) }
@@ -236,7 +323,7 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
     fun clearFaults(onDone: (Boolean) -> Unit) {
         val s = source ?: return onDone(false)
         viewModelScope.launch {
-            val ok = runCatching { s.clearFaults() }.getOrDefault(false)
+            val ok = adapterLock.withLock { runCatching { s.clearFaults() }.getOrDefault(false) }
             checkFaults(s)
             onDone(ok)
         }
