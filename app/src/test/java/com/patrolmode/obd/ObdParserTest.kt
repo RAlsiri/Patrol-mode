@@ -53,4 +53,16 @@ class ObdParserTest {
         val raw = "014\r0: 49 02 01 4A 4E 38\r1: 41 59 32 4E 59 30 45\r2: 31 32 33 34 35 36 37\r>"
         assertEquals("JN8AY2NY0E1234567", ObdParser.vin(raw))
     }
+
+    @Test fun readinessAfterClear() {
+        // MIL off, B=0x07 (3 continuous supported, all complete), C=0x65 supported, D=0x25 incomplete
+        val m = ObdParser.readiness(listOf(0x00, 0x07, 0x65, 0x25))!!
+        val incomplete = m.filterNot { it.complete }.map { it.kind }
+        assertEquals(listOf(Monitor.Kind.CATALYST, Monitor.Kind.EVAP, Monitor.Kind.O2_SENSOR), incomplete)
+        assertEquals(7, m.size)
+    }
+
+    @Test fun readinessDieselIsNull() {
+        assertNull(ObdParser.readiness(listOf(0x00, 0x08, 0x00, 0x00)))
+    }
 }

@@ -34,6 +34,7 @@ interface CarSource {
     suspend fun poll(): CarData
     suspend fun faults(): FaultCodes
     suspend fun clearFaults(): Boolean
+    suspend fun readiness(): List<Monitor>?
     suspend fun vin(): String?
     fun stop()
 }
@@ -87,6 +88,7 @@ class RealCarSource(
     )
 
     override suspend fun clearFaults() = elm.clearDtcs()
+    override suspend fun readiness() = runCatching { elm.readiness() }.getOrNull()
     override suspend fun vin() = elm.vin()
     override fun stop() = elm.close()
 }
@@ -122,7 +124,16 @@ class DemoCarSource : CarSource {
     override suspend fun faults() =
         if (cleared) FaultCodes() else FaultCodes(stored = listOf("P0174"), pending = listOf("P0303"))
 
-    override suspend fun clearFaults(): Boolean { cleared = true; return true }
+    override suspend fun clearFaults(): Boolean { cleared = true; clearedAt = t; return true }
+
+    /** After clearing, self-tests complete one by one as the demo "drives". */
+    private var clearedAt = 0.0
+    override suspend fun readiness(): List<Monitor> {
+        val kinds = listOf(Monitor.Kind.MISFIRE, Monitor.Kind.FUEL, Monitor.Kind.COMPONENTS, Monitor.Kind.CATALYST,
+            Monitor.Kind.EVAP, Monitor.Kind.O2_SENSOR, Monitor.Kind.O2_HEATER)
+        val done = if (!cleared) kinds.size else ((t - clearedAt) / 20).toInt()
+        return kinds.mapIndexed { i, k -> Monitor(k, complete = i < done) }
+    }
     override suspend fun vin() = "DEMO0000000000000"
     override fun stop() {}
 }
