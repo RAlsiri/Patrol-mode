@@ -11,8 +11,8 @@ data class DtcInfo(
 
 /**
  * Offline fault-code library: generic SAE codes common on the Y62 / VK56VD.
- * Manufacturer-specific codes (P1xxx etc.) fall back to a category description;
- * use "Ask Claude" for those.
+ * plus common Nissan-specific codes. Each code maps to a repair guide (DtcGuide).
+ * Unknown codes fall back to a category description; "Ask Claude" covers those.
  */
 object DtcLibrary {
     private val W = Severity.WATCH
@@ -76,7 +76,94 @@ object DtcLibrary {
         DtcInfo("P2138", "Accelerator pedal position sensor D/E voltage correlation", "عدم تطابق حساسات دعّاسة البترول", S),
         DtcInfo("U0100", "Lost communication with engine control module", "انقطاع الاتصال مع كمبيوتر المحرك", S),
         DtcInfo("U0101", "Lost communication with transmission control module", "انقطاع الاتصال مع كمبيوتر الجير", S),
+        // --- more generic codes seen on the Y62 ---
+        DtcInfo("P0014", "Exhaust camshaft timing over-advanced (Bank 1)", "توقيت عمود الكامات للعادم متقدم أكثر من اللازم (الجهة 1)", W),
+        DtcInfo("P0024", "Exhaust camshaft timing over-advanced (Bank 2)", "توقيت عمود الكامات للعادم متقدم أكثر من اللازم (الجهة 2)", W),
+        DtcInfo("P0031", "A/F sensor heater circuit low (Bank 1)", "سخان حساس الأكسجين إشارته منخفضة (الجهة 1)", W),
+        DtcInfo("P0032", "A/F sensor heater circuit high (Bank 1)", "سخان حساس الأكسجين إشارته عالية (الجهة 1)", W),
+        DtcInfo("P0051", "A/F sensor heater circuit low (Bank 2)", "سخان حساس الأكسجين إشارته منخفضة (الجهة 2)", W),
+        DtcInfo("P0052", "A/F sensor heater circuit high (Bank 2)", "سخان حساس الأكسجين إشارته عالية (الجهة 2)", W),
+        DtcInfo("P0116", "Coolant temperature sensor range/performance", "حساس حرارة الماي يعطي قراءات مب منطقية", W),
+        DtcInfo("P0139", "Rear O2 sensor slow response (Bank 1)", "حساس الأكسجين الخلفي بطيء (الجهة 1)", W),
+        DtcInfo("P0159", "Rear O2 sensor slow response (Bank 2)", "حساس الأكسجين الخلفي بطيء (الجهة 2)", W),
+        DtcInfo("P0222", "Throttle position sensor B low", "حساس بوابة الهوا B إشارته منخفضة", S),
+        DtcInfo("P0223", "Throttle position sensor B high", "حساس بوابة الهوا B إشارته عالية", S),
+        DtcInfo("P0441", "EVAP incorrect purge flow", "تدفق أبخرة البترول مب صحيح (بلف الـPurge)", W),
+        DtcInfo("P0443", "EVAP purge valve circuit", "دائرة بلف الـPurge لأبخرة البترول", W),
+        DtcInfo("P0446", "EVAP vent control circuit", "دائرة بلف التهوية لأبخرة البترول", W),
+        DtcInfo("P0460", "Fuel level sensor circuit", "دائرة حساس مستوى البترول", W),
+        DtcInfo("P0505", "Idle air control system", "نظام التحكم بالدوران على الوقوف", W),
+        DtcInfo("P0605", "Engine computer internal error (ROM)", "خطأ داخلي في كمبيوتر المكينة", W),
+        DtcInfo("P0710", "Transmission fluid temperature sensor circuit", "دائرة حساس حرارة زيت الجير", W),
+        DtcInfo("P0711", "Transmission fluid temperature sensor range", "حساس حرارة زيت الجير يعطي قراءات مب منطقية", W),
+        DtcInfo("P0717", "Transmission turbine speed sensor: no signal", "حساس سرعة دخول الجير ما يعطي إشارة", W),
+        DtcInfo("P0725", "Engine speed input to transmission", "إشارة دوران المكينة للجير", W),
+        DtcInfo("P0731", "Gear 1 incorrect ratio", "نسبة الجير الأول مب صحيحة", S),
+        DtcInfo("P0732", "Gear 2 incorrect ratio", "نسبة الجير الثاني مب صحيحة", S),
+        DtcInfo("P0733", "Gear 3 incorrect ratio", "نسبة الجير الثالث مب صحيحة", S),
+        DtcInfo("P0734", "Gear 4 incorrect ratio", "نسبة الجير الرابع مب صحيحة", S),
+        DtcInfo("P0735", "Gear 5 incorrect ratio", "نسبة الجير الخامس مب صحيحة", S),
+        DtcInfo("P0745", "Transmission pressure control solenoid", "سولونويد التحكم بضغط الجير", W),
+        DtcInfo("P0750", "Shift solenoid A", "سولونويد التبديل A", W),
+        DtcInfo("P0755", "Shift solenoid B", "سولونويد التبديل B", W),
+        DtcInfo("P0760", "Shift solenoid C", "سولونويد التبديل C", W),
+        DtcInfo("P0765", "Shift solenoid D", "سولونويد التبديل D", W),
+        DtcInfo("P0770", "Shift solenoid E", "سولونويد التبديل E", W),
+        DtcInfo("P0841", "Transmission fluid pressure sensor range", "حساس ضغط زيت الجير يعطي قراءات مب منطقية", W),
+        DtcInfo("P0850", "Park/neutral switch", "سويتش الـP/N في الجير", W),
+        DtcInfo("P2A00", "A/F sensor 1 range/performance (Bank 1)", "حساس الأكسجين الأمامي أداؤه مب طبيعي (الجهة 1)", W),
+        DtcInfo("P2A03", "A/F sensor 1 range/performance (Bank 2)", "حساس الأكسجين الأمامي أداؤه مب طبيعي (الجهة 2)", W),
+        // --- Nissan-specific ---
+        DtcInfo("P1610", "Nissan immobilizer (NATS): key system fault", "نظام مفتاح نيسان (NATS): خلل في نظام المفتاح", W),
+        DtcInfo("P1611", "Nissan immobilizer (NATS): engine computer / key system mismatch", "نظام مفتاح نيسان (NATS): كمبيوتر المكينة ونظام المفتاح مب متفاهمين", W),
+        DtcInfo("P1612", "Nissan immobilizer (NATS): communication fault", "نظام مفتاح نيسان (NATS): خلل في الاتصال", W),
+        DtcInfo("P1614", "Nissan immobilizer (NATS): key not recognised", "نظام مفتاح نيسان (NATS): المفتاح مب معروف", W),
+        DtcInfo("P1615", "Nissan immobilizer (NATS): key ID fault", "نظام مفتاح نيسان (NATS): خلل في رقم المفتاح", W),
+        DtcInfo("U1000", "Nissan CAN communication line fault", "خلل في خط اتصال الـCAN (نيسان)", W),
+        DtcInfo("U1001", "Nissan CAN communication fault", "خلل في اتصال الـCAN (نيسان)", W),
+        DtcInfo("C1101", "ABS: rear right wheel sensor", "الـABS: حساس الكفر الخلفي اليمين", W),
+        DtcInfo("C1102", "ABS: rear left wheel sensor", "الـABS: حساس الكفر الخلفي اليسار", W),
+        DtcInfo("C1103", "ABS: front right wheel sensor", "الـABS: حساس الكفر الأمامي اليمين", W),
+        DtcInfo("C1104", "ABS: front left wheel sensor", "الـABS: حساس الكفر الأمامي اليسار", W),
     ).associateBy { it.code }
+
+    /** Which repair guide applies to a code. */
+    fun family(code: String): Fam {
+        val c = code.uppercase()
+        return when (c) {
+            in setOf("P0300", "P0301", "P0302", "P0303", "P0304", "P0305", "P0306", "P0307", "P0308") -> Fam.MISFIRE
+            "P0171", "P0174" -> Fam.LEAN
+            "P0172", "P0175" -> Fam.RICH
+            "P0420", "P0430" -> Fam.CATALYST
+            "P0440", "P0441", "P0442", "P0443", "P0446", "P0455", "P0456" -> Fam.EVAP
+            "P0130", "P0150", "P0031", "P0032", "P0051", "P0052", "P0139", "P0159", "P2A00", "P2A03" -> Fam.O2
+            "P0101", "P0102", "P0103" -> Fam.MAF
+            "P0113" -> Fam.IAT
+            "P0116", "P0117", "P0118" -> Fam.ECT
+            "P0125", "P0128" -> Fam.THERMOSTAT
+            "P0217" -> Fam.OVERHEAT
+            "P0218" -> Fam.ATF_HOT
+            "P0011", "P0021", "P0014", "P0024" -> Fam.CAM_TIMING
+            "P0325", "P0330" -> Fam.KNOCK
+            "P0335" -> Fam.CRANK
+            "P0340", "P0345" -> Fam.CAM_SENSOR
+            "P0524" -> Fam.OIL_LOW
+            "P0520" -> Fam.OIL_SENSOR
+            "P0562" -> Fam.VOLT_LOW
+            "P0563" -> Fam.VOLT_HIGH
+            "P0603", "P0605" -> Fam.ECU_MEMORY
+            "P2101", "P2135", "P2138", "P0222", "P0223" -> Fam.THROTTLE
+            "P0505", "P0506", "P0507" -> Fam.IDLE
+            "P0500" -> Fam.SPEED_SENSOR
+            "P0460" -> Fam.FUEL_LEVEL
+            "U0100", "U0101", "U1000", "U1001" -> Fam.COMMS
+            in setOf("P1610", "P1611", "P1612", "P1613", "P1614", "P1615") -> Fam.IMMOBILIZER
+            "C1101", "C1102", "C1103", "C1104" -> Fam.ABS_WHEEL
+            else -> if (c.length == 5 && c[0] == 'P' && c[1] == '0' && c[2] == '7') Fam.TRANSMISSION
+                else if (c.startsWith("P08")) Fam.TRANSMISSION
+                else Fam.GENERIC
+        }
+    }
 
     fun lookup(code: String): DtcInfo =
         codes[code.uppercase()] ?: fallback(code.uppercase())

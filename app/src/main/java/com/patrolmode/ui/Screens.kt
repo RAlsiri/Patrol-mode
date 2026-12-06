@@ -228,13 +228,14 @@ fun FaultsScreen(vm: CarViewModel) {
                         SeverityBadge(info.severity)
                     }
                     Text(if (ar) info.ar else info.en, color = Palette.text, fontSize = 16.sp)
+                    FixGuide(code, info, startOpen = faults.all.size <= 2)
                 }
             }
         }
         Button(
             onClick = { ClaudeReport.send(ctx, ClaudeReport.build(faults, d, odo, ar)) },
             modifier = Modifier.fillMaxWidth().height(56.dp),
-        ) { Text(tr("🤖  Ask Claude: what, how, cost, where", "🤖  اسأل Claude: شو العطل، شو الحل، كم يكلف، وين"), fontSize = 16.sp) }
+        ) { Text(tr("🤖  Ask Claude for a deeper diagnosis (optional)", "🤖  اسأل Claude لتشخيص أعمق (اختياري)"), fontSize = 16.sp) }
         Text(
             tr("Opens your Claude app with a full report (no chassis number is sent). The report is also copied, so you can paste it if needed.",
                 "يفتح تطبيق Claude ويّا تقرير كامل (بدون رقم الشاصي). التقرير ينسخ بعد، لو تبا تلصقه."),
@@ -607,7 +608,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save (reconnect to apply)", "حفظ (أعد الاتصال للتطبيق)")) }
 
         Spacer(Modifier.height(20.dp))
-        Text("Patrol Mode 0.4.0", color = Palette.dim, fontSize = 12.sp)
+        Text("Patrol Mode 0.5.0", color = Palette.dim, fontSize = 12.sp)
     }
 
     if (showPicker) {
@@ -769,6 +770,45 @@ private fun LabTool(vm: CarViewModel) {
                 TextButton(onClick = { if (cmd.isNotBlank()) vm.labSend(header.trim(), cmd.trim()) }) { Text(tr("Send", "ارسل")) }
             }
             Text(log.ifBlank { "—" }, color = Palette.dim, fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+        }
+    }
+}
+
+/** Offline "what / how serious / how to fix / cost / where / when" for one code. */
+@Composable
+private fun FixGuide(code: String, info: com.patrolmode.data.DtcInfo, startOpen: Boolean) {
+    val ar = LocalArabic.current
+    var open by remember(code) { mutableStateOf(startOpen) }
+    val fam = com.patrolmode.data.DtcLibrary.family(code)
+    val g = com.patrolmode.data.DtcGuide.forCode(code)
+    TextButton(onClick = { open = !open }) {
+        Text(if (open) tr("▲ Hide repair guide", "▲ سكّر دليل التصليح") else tr("▼ How to fix it", "▼ كيف أصلّحها؟"), fontWeight = FontWeight.Bold)
+    }
+    if (!open) return
+    @Composable fun head(t: String) = Text(t, color = Palette.gold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+    @Composable fun line(t: String, c: Color = Palette.text) = Text(t, color = c, fontSize = 14.sp)
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        head(tr("🚗 Can I drive?", "🚗 أقدر أسوق؟"))
+        line(if (ar) g.driveAr else g.driveEn, severityColor(info.severity))
+
+        head(tr("🔍 Likely causes (most likely first)", "🔍 الأسباب المحتملة (الأرجح أول)"))
+        (if (ar) g.causesAr else g.causesEn).forEachIndexed { i, c -> line("${i + 1}. $c") }
+
+        head(tr("🔧 What to do", "🔧 شو تسوي"))
+        (if (ar) g.doAr else g.doEn).forEach { line("• $it") }
+
+        head(tr("🏪 Where", "🏪 وين تروح"))
+        line(if (ar) g.workshop.ar else g.workshop.en)
+
+        head(tr("📅 When", "📅 متى"))
+        line(if (ar) com.patrolmode.data.DtcGuide.whenAr(info.severity, fam) else com.patrolmode.data.DtcGuide.whenEn(info.severity, fam))
+
+        if (g.costMax > 0) {
+            head(tr("💰 Rough cost", "💰 التكلفة التقريبية"))
+            line(tr("AED %,d – %,d".format(g.costMin, g.costMax), "%,d – %,d درهم".format(g.costMin, g.costMax)))
+            line(tr("Rough range, from a simple fix at a workshop to the dealer. Always get a quote.",
+                "تقدير تقريبي، من أبسط تصليح في الكراج لين الوكالة. خذ تسعيرة قبل لا تصلّح."), Palette.dim)
         }
     }
 }
