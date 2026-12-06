@@ -22,10 +22,35 @@ class Settings(context: Context) {
         get() = p.getInt("speedLimit", 140)
         set(v) = p.edit().putInt("speedLimit", v).apply()
 
-    /** AED per litre. Gulf fuel prices change monthly, so the owner sets it. */
+    /** Manual AED per litre, used when auto price is off or before the first update. */
     var fuelPrice: Float
-        get() = p.getFloat("fuelPrice", 2.60f)
+        get() = p.getFloat("fuelPrice", 3.28f)
         set(v) = p.edit().putFloat("fuelPrice", v).apply()
+
+    var fuelGrade: FuelGrade
+        get() = runCatching { FuelGrade.valueOf(p.getString("fuelGrade", "SUPER_98")!!) }.getOrDefault(FuelGrade.SUPER_98)
+        set(v) = p.edit().putString("fuelGrade", v.name).apply()
+
+    /** Use the official monthly price instead of a manual one. */
+    var fuelPriceAuto: Boolean
+        get() = p.getBoolean("fuelAuto", true)
+        set(v) = p.edit().putBoolean("fuelAuto", v).apply()
+
+    var fuelPricesFetchedAt: Long
+        get() = p.getLong("fuelFetchedAt", 0)
+        set(v) = p.edit().putLong("fuelFetchedAt", v).apply()
+
+    fun officialPrice(g: FuelGrade): Float? = p.getFloat("fuel_${g.name}", -1f).takeIf { it > 0 }
+
+    fun saveOfficialPrices(prices: Map<FuelGrade, Double>) {
+        val e = p.edit()
+        prices.forEach { (g, v) -> e.putFloat("fuel_${g.name}", v.toFloat()) }
+        e.putLong("fuelFetchedAt", System.currentTimeMillis()).apply()
+    }
+
+    /** The price used for trip cost. */
+    val effectiveFuelPrice: Float
+        get() = (if (fuelPriceAuto) officialPrice(fuelGrade) else null) ?: fuelPrice
 
     var voiceAlerts: Boolean
         get() = p.getBoolean("voice", true)
