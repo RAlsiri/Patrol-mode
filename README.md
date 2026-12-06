@@ -74,6 +74,10 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`
 5. Study coding (comfort settings) for the Y62; only reversible settings, with a backup of the original value first.
 6. Later: car-screen version if an Android Auto box is fitted.
 
+## Final release (only after the MX+ is tested in the car and everything works)
+- Remove the "تجربة" (Demo) button from the top bar.
+- Then publish the approved final version.
+
 ## Desert navigator (v0.9.0), works with no signal
 - Uses the phone's GPS (satellites). The car's GPS is not available over OBD, and is not needed.
 - Record the trail (keeps going with the screen off), then "back on my tracks" leads you out the way you came.
