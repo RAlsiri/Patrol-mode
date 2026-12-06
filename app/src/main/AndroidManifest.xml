@@ -32,6 +32,15 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- Shares the recorded data file (CSV) with a workshop or WhatsApp -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="com.patrolmode.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- Wakes the app when the phone joins the car's own Bluetooth (car switched on) -->
         <receiver android:name=".CarBtReceiver" android:exported="true">
             <intent-filter>

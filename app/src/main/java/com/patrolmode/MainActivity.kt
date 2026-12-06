@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Landscape
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -34,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.patrolmode.ui.AlertBanner
 import com.patrolmode.ui.ConnectionBar
@@ -125,6 +127,7 @@ private val tabs = listOf(
     Tab("Road", "الطريق", Icons.Filled.Map),
     Tab("Desert", "البر", Icons.Filled.Landscape),
     Tab("Trip", "الرحلة", Icons.Filled.Route),
+    Tab("Power", "الأداء", Icons.Filled.Timer),
 )
 
 @androidx.compose.runtime.Composable
@@ -141,6 +144,7 @@ private fun App(vm: CarViewModel, requestBt: (() -> Unit) -> Unit, requestLocati
                 2 -> RoadScreen(vm, requestLocation)
                 3 -> DesertScreen(vm, requestLocation)
                 4 -> TripScreen(vm)
+                5 -> com.patrolmode.ui.PerformanceScreen(vm)
                 else -> SettingsScreen(vm, requestBt)
             }
         }
@@ -150,7 +154,7 @@ private fun App(vm: CarViewModel, requestBt: (() -> Unit) -> Unit, requestLocati
                     selected = tab == i,
                     onClick = { tab = i },
                     icon = { Icon(t.icon, contentDescription = null) },
-                    label = { Text(tr(t.en, t.ar)) },
+                    label = { Text(tr(t.en, t.ar), maxLines = 1, fontSize = 11.sp, softWrap = false) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = Palette.bg,
                         indicatorColor = Palette.gold,

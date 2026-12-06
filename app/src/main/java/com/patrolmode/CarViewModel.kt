@@ -103,6 +103,89 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
     private val _lastScan = MutableStateFlow<com.patrolmode.data.HealthReport?>(null)
     val lastScan: StateFlow<com.patrolmode.data.HealthReport?> = _lastScan.asStateFlow()
 
+    /* ---------- Freeze frame, misfires, graphs, performance ---------- */
+
+    private val _freeze = MutableStateFlow<com.patrolmode.obd.FreezeFrame?>(null)
+    val freeze: StateFlow<com.patrolmode.obd.FreezeFrame?> = _freeze.asStateFlow()
+
+    private val _misfires = MutableStateFlow<List<com.patrolmode.obd.Misfire>?>(null)
+    val misfires: StateFlow<List<com.patrolmode.obd.Misfire>?> = _misfires.asStateFlow()
+
+    /** Last hour, one reading per second. */
+    private val _samples = MutableStateFlow<List<com.patrolmode.data.Sample>>(emptyList())
+    val samples: StateFlow<List<com.patrolmode.data.Sample>> = _samples.asStateFlow()
+
+    data class PerfView(
+        val state: com.patrolmode.data.PerfTimer.State = com.patrolmode.data.PerfTimer.State.WAITING,
+        val elapsed: Double = 0.0, val distance: Double = 0.0,
+        val t100: Double? = null, val quarter: Double? = null, val quarterSpeed: Double? = null,
+        val wheelHp: Double? = null, val engineHp: Double? = null, val peakEngineHp: Double? = null,
+        val last: com.patrolmode.data.PerfTimer.Result? = null, val newBest: Boolean = false,
+    )
+    private val perfTimer = com.patrolmode.data.PerfTimer()
+    private val _perf = MutableStateFlow(PerfView())
+    val perf: StateFlow<PerfView> = _perf.asStateFlow()
+
+    private fun updatePerf(d: CarData, now: Long) {
+        val speed = d.speed ?: return
+        val finished = perfTimer.update(now, speed, com.patrolmode.data.PerfTimer.DEFAULT_MASS)
+        val eng = com.patrolmode.data.PerfTimer.engineHp(d)
+        val p = _perf.value
+        // Peak engine power only counts at (nearly) full throttle.
+        val peak = if (eng != null && (d.throttle ?: 0.0) > 70) maxOf(p.peakEngineHp ?: 0.0, eng) else p.peakEngineHp
+        var newBest = p.newBest && perfTimer.state == com.patrolmode.data.PerfTimer.State.DONE
+        if (finished != null) {
+            newBest = false
+            val s = settings
+            finished.t100?.let { if (s.bestT100 == 0f || it < s.bestT100) { s.bestT100 = it.toFloat(); newBest = true } }
+            finished.quarter?.let { if (s.bestQuarter == 0f || it < s.bestQuarter) {
+                s.bestQuarter = it.toFloat(); s.bestQuarterSpeed = (finished.quarterSpeed ?: 0.0).toFloat(); newBest = true } }
+            finished.peakWheelHp?.let { if (it > s.bestWheelHp) s.bestWheelHp = it.toFloat() }
+            finished.t100?.let { t ->
+                speak(if (_arabic.value) "صفر لمية في ${"%.1f".format(t)} ثانية" + (if (newBest) "، رقم قياسي جديد!" else "")
+                    else "Zero to one hundred in ${"%.1f".format(t)} seconds" + (if (newBest) ", new best!" else ""))
+            }
+        }
+        _perf.value = PerfView(perfTimer.state, perfTimer.elapsed, perfTimer.distance, perfTimer.t100, perfTimer.quarter,
+            perfTimer.quarterSpeed, perfTimer.peakWheelHp, eng, peak, finished ?: p.last, newBest)
+    }
+
+    fun resetPeakPower() { _perf.value = _perf.value.copy(peakEngineHp = null) }
+
+    private var lastSampleAt = 0L
+    private fun record(d: CarData, now: Long) {
+        if (now - lastSampleAt < 1000) return
+        lastSampleAt = now
+        _samples.value = (_samples.value + com.patrolmode.data.Sample.of(d, now)).takeLast(3600)
+    }
+
+    /** Writes the recorded readings to a CSV file and opens the share sheet (WhatsApp, email…). */
+    fun exportRecording(ctx: android.content.Context): Boolean {
+        val list = _samples.value
+        if (list.isEmpty()) return false
+        val dir = java.io.File(ctx.cacheDir, "exports").apply { mkdirs() }
+        val name = "patrol-" + java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(java.util.Date()) + ".csv"
+        val f = java.io.File(dir, name)
+        f.writeText(com.patrolmode.data.Sample.csv(list))
+        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "com.patrolmode.files", f)
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "text/csv"
+            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            putExtra(android.content.Intent.EXTRA_SUBJECT, "Patrol Y62 data $name")
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        ctx.startActivity(android.content.Intent.createChooser(send, name).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        return true
+    }
+
+    fun clearRecording() { _samples.value = emptyList() }
+
+    /** Re-read misfire counters (button on the Faults page). */
+    fun refreshMisfires() {
+        val s = source ?: return
+        viewModelScope.launch { _misfires.value = adapterLock.withLock { s.misfires() } ?: _misfires.value }
+    }
+
     private val _fuelStatus = MutableStateFlow<String?>(null)
     val fuelStatus: StateFlow<String?> = _fuelStatus.asStateFlow()
 
@@ -331,6 +414,7 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
                 var lastPoll = System.currentTimeMillis()
                 var lastFaultCheck = System.currentTimeMillis()
                 var engineOffSince: Long? = null
+                var lastMisfireCheck = System.currentTimeMillis()
                 while (isActive) {
                     val d = adapterLock.withLock { s.poll() }
                     val now = System.currentTimeMillis()
@@ -338,6 +422,11 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
                     accumulateTrip(d, (now - lastPoll) / 1000.0)
                     lastPoll = now
                     evaluate()
+                    _data.value?.let { record(it, now); updatePerf(it, now) }
+                    if (now - lastMisfireCheck > 300_000) {
+                        lastMisfireCheck = now
+                        adapterLock.withLock { s.misfires() }?.let { _misfires.value = it }
+                    }
                     // Engine stopped and started again while the adapter stayed connected: new full scan.
                     val rpm = d.rpm
                     if (rpm != null && rpm < 100) { if (engineOffSince == null) engineOffSince = now }
@@ -417,6 +506,11 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
         _scanStep.value = 1
         // 2. Self-tests (readiness monitors)
         _monitors.value = adapterLock.withLock { runCatching { s.readiness() }.getOrNull() } ?: _monitors.value
+        // Freeze frame (what the car was doing when the code was stored) and misfires per cylinder
+        adapterLock.withLock {
+            _freeze.value = if (_faults.value.stored.isNotEmpty() || _faults.value.permanent.isNotEmpty()) s.freezeFrame() else null
+            s.misfires()?.let { _misfires.value = it }
+        }
         _scanStep.value = 2
         // 3–5. Live sensors, battery, fuel mix, tyres: a few polls so slow values are filled in
         repeat(SCAN_POLLS) { i ->
@@ -481,7 +575,10 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
             faults to (if (_repair.value?.result == RepairCheck.Result.CHECKING) s.readiness() else null)
         }
         val new = f.all - _faults.value.all.toSet()
+        val storedChanged = f.stored != _faults.value.stored
         _faults.value = f
+        if (f.stored.isEmpty() && f.permanent.isEmpty()) _freeze.value = null
+        else if (storedChanged) _freeze.value = adapterLock.withLock { runCatching { s.freezeFrame() }.getOrNull() }
         updateHistory(f.all)
         updateRepair(f.all, monitors)
         if (monitors != null) _monitors.value = monitors
