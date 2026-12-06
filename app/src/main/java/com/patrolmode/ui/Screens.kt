@@ -138,7 +138,6 @@ fun DashboardScreen(vm: CarViewModel, openFaults: () -> Unit = {}) {
             { ArcGauge(tr("Engine temp", "حرارة المحرك"), d?.coolant, "°C", 40.0, 130.0, it, warn = 103.0, danger = 110.0) },
             { ArcGauge(tr("Gearbox temp", "حرارة الجير"), d?.atf, "°C", 40.0, 140.0, it, warn = 105.0, danger = 120.0) },
         )
-        TiresCard(vm)
         Grid2(
             { Stat(tr("Battery", "البطارية"), d?.voltage?.let { "%.1f V".format(it) } ?: "--", it) },
             { Stat(tr("Fuel", "البترول"), d?.fuelLevel?.let { "${it.roundToInt()}%" } ?: "--", it) },
@@ -641,7 +640,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save (reconnect to apply)", "حفظ (أعد الاتصال للتطبيق)")) }
 
         Spacer(Modifier.height(20.dp))
-        Text("Patrol Mode 0.7.0", color = Palette.dim, fontSize = 12.sp)
+        Text("Patrol Mode 0.7.1", color = Palette.dim, fontSize = 12.sp)
     }
 
     if (showPicker) {
@@ -900,11 +899,7 @@ fun TiresCard(vm: CarViewModel, desert: Boolean = false) {
                             Text(text(p), color = color(i, p), fontSize = 28.sp, fontWeight = FontWeight.Bold)
                             Text(if (bar) "bar" else "PSI", color = Palette.dim, fontSize = 12.sp)
                         }
-                        if (side == 0) {
-                            Spacer(Modifier.width(10.dp))
-                            Text("🚙", fontSize = 34.sp, modifier = Modifier.rotate(-90f))
-                            Spacer(Modifier.width(10.dp))
-                        }
+                        if (side == 0) Spacer(Modifier.width(10.dp))
                     }
                 }
             }
@@ -936,7 +931,7 @@ fun TiresCard(vm: CarViewModel, desert: Boolean = false) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(tr("Sand mode (tyres lowered)", "وضع الرمل (الهوا منزّل)"), color = Palette.text, fontSize = 15.sp)
-                        Text(tr("No low-pressure warnings; warns above 80 km/h", "بدون تنبيه نقص الهوا؛ ينبّهك لو زدت عن 80"), color = Palette.dim, fontSize = 12.sp)
+                        Text(tr("No low-pressure warnings; warns if your speed goes over 80 km/h", "ما ينبّهك على نقص الهوا، بس ينبّهك لو سرعتك زادت عن 80 كم/س"), color = Palette.dim, fontSize = 12.sp)
                     }
                     Switch(checked = sand, onCheckedChange = { sand = it; s.sandMode = it })
                 }
