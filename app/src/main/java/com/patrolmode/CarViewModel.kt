@@ -73,6 +73,35 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
     private val _odometer = MutableStateFlow(settings.odometer)
     val odometer: StateFlow<Int> = _odometer.asStateFlow()
 
+    /** Price per litre used for trip cost; changes when prices refresh or settings change. */
+    private val _fuelPrice = MutableStateFlow(settings.effectiveFuelPrice)
+    val fuelPrice: StateFlow<Float> = _fuelPrice.asStateFlow()
+
+    private val _fuelStatus = MutableStateFlow<String?>(null)
+    val fuelStatus: StateFlow<String?> = _fuelStatus.asStateFlow()
+
+    init {
+        // Official prices change on the 1st of each month; checking once a day is plenty.
+        if (settings.fuelPriceAuto && System.currentTimeMillis() - settings.fuelPricesFetchedAt > 24 * 3600_000L) {
+            refreshFuelPrices()
+        }
+    }
+
+    fun refreshFuelPrices() {
+        viewModelScope.launch {
+            _fuelStatus.value = "…"
+            _fuelStatus.value = try {
+                settings.saveOfficialPrices(com.patrolmode.data.FuelPrices.fetch())
+                null
+            } catch (e: Exception) {
+                e.message ?: "error"
+            }
+            fuelSettingsChanged()
+        }
+    }
+
+    fun fuelSettingsChanged() { _fuelPrice.value = settings.effectiveFuelPrice }
+
     private var source: CarSource? = null
     private var loop: Job? = null
     private val lastSpoken = mutableMapOf<String, Long>()

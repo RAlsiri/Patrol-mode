@@ -13,6 +13,7 @@ using an **OBDLink MX+** Bluetooth adapter. Arabic and English.
 - **Safety alerts (offline, spoken):** overheating engine/gearbox/oil, battery not charging, fuel trim, low fuel, speed limit
 - **Desert mode:** pitch/roll tilt gauge (phone sensors), temps, pre-dune checklist
 - **Trip:** distance, fuel used, cost in AED, average L/100km, max temps
+- **Official petrol price:** updated automatically each month from ADNOC (UAE Fuel Price Committee), pick Super 98 / Special 95 / E-Plus 91
 - **Service tracker:** oil, filters, ATF, diffs, coolant, plugs, with editable intervals
 - **Demo mode:** try everything without the adapter
 

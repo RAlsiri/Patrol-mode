@@ -353,7 +353,7 @@ fun TripScreen(vm: CarViewModel) {
     val t by vm.trip.collectAsState()
     val services by vm.services.collectAsState()
     val odo by vm.odometer.collectAsState()
-    val price = vm.settings.fuelPrice
+    val price by vm.fuelPrice.collectAsState()
     var odoText by remember(odo) { mutableStateOf(if (odo > 0) odo.toString() else "") }
     Page {
         SectionTitle(tr("This trip", "هالرحلة"))
@@ -420,7 +420,6 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
     var adapterName by remember { mutableStateOf(s.adapterName) }
     var showPicker by remember { mutableStateOf(false) }
     var speed by remember { mutableStateOf(s.speedLimit.toString()) }
-    var fuel by remember { mutableStateOf(s.fuelPrice.toString()) }
     var voice by remember { mutableStateOf(s.voiceAlerts) }
     val atf = s.atfPid
     var atfHeader by remember { mutableStateOf(atf.header) }
@@ -454,9 +453,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         OutlinedTextField(speed, { speed = it.filter(Char::isDigit); speed.toIntOrNull()?.let { v -> s.speedLimit = v } },
             label = { Text(tr("Speed alert (km/h, 0 = off)", "تنبيه السرعة (كم/س، 0 = إيقاف)")) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(fuel, { fuel = it; it.toFloatOrNull()?.let { v -> s.fuelPrice = v } },
-            label = { Text(tr("Fuel price (AED per litre)", "سعر البترول (درهم للتر)")) },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
+        FuelPriceSettings(vm)
 
         SectionTitle(tr("Gearbox temp (advanced)", "حرارة الجير (متقدم)"))
         Text(
@@ -477,7 +474,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save (reconnect to apply)", "حفظ (أعد الاتصال للتطبيق)")) }
 
         Spacer(Modifier.height(20.dp))
-        Text("Patrol Mode 0.1.1", color = Palette.dim, fontSize = 12.sp)
+        Text("Patrol Mode 0.2.0", color = Palette.dim, fontSize = 12.sp)
     }
 
     if (showPicker) {
@@ -510,4 +507,55 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
             confirmButton = { TextButton(onClick = { showPicker = false }) { Text(tr("Close", "إغلاق")) } },
         )
     }
+}
+
+@Composable
+private fun FuelPriceSettings(vm: CarViewModel) {
+    val s = vm.settings
+    val price by vm.fuelPrice.collectAsState()
+    val status by vm.fuelStatus.collectAsState()
+    var auto by remember { mutableStateOf(s.fuelPriceAuto) }
+    var grade by remember { mutableStateOf(s.fuelGrade) }
+    var manual by remember { mutableStateOf(s.fuelPrice.toString()) }
+
+    SectionTitle(tr("Petrol price", "سعر البترول"))
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        com.patrolmode.data.FuelGrade.entries.forEach { g ->
+            val selected = g == grade
+            Text(
+                tr(g.label, g.ar),
+                color = if (selected) Palette.bg else Palette.text,
+                fontSize = 14.sp,
+                modifier = Modifier.weight(1f)
+                    .background(if (selected) Palette.gold else Palette.track, RoundedCornerShape(10.dp))
+                    .clickable { grade = g; s.fuelGrade = g; vm.fuelSettingsChanged() }
+                    .padding(vertical = 10.dp, horizontal = 6.dp),
+            )
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(tr("Official monthly price (auto)", "السعر الرسمي الشهري (تلقائي)"), color = Palette.text, modifier = Modifier.weight(1f), fontSize = 16.sp)
+        Switch(checked = auto, onCheckedChange = { auto = it; s.fuelPriceAuto = it; vm.fuelSettingsChanged(); if (it) vm.refreshFuelPrices() })
+    }
+    if (auto) {
+        val fetched = s.fuelPricesFetchedAt
+        val date = if (fetched > 0) java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.US).format(java.util.Date(fetched)) else "--"
+        Card(Modifier.fillMaxWidth()) {
+            Column {
+                Text("%.2f ".format(price) + tr("AED / litre", "درهم / لتر"), color = Palette.gold, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(tr("Updated $date · source: ADNOC (UAE Fuel Price Committee)", "آخر تحديث $date · المصدر: أدنوك (لجنة أسعار الوقود)"), color = Palette.dim, fontSize = 12.sp)
+                when (val st = status) {
+                    null -> {}
+                    "…" -> Text(tr("Updating…", "جاري التحديث…"), color = Palette.dim, fontSize = 12.sp)
+                    else -> Text(tr("Could not update ($st). Using last saved price.", "ما قدرنا نحدّث ($st). نستخدم آخر سعر محفوظ."), color = Palette.watch, fontSize = 12.sp)
+                }
+            }
+        }
+        OutlinedButton(onClick = vm::refreshFuelPrices, modifier = Modifier.fillMaxWidth()) { Text(tr("Update now", "حدّث الحين")) }
+    } else {
+        OutlinedTextField(manual, { manual = it; it.toFloatOrNull()?.let { v -> s.fuelPrice = v; vm.fuelSettingsChanged() } },
+            label = { Text(tr("Fuel price (AED per litre)", "سعر البترول (درهم للتر)")) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
+    }
+    Text(tr("Check the label inside your fuel cap for the right grade.", "شوف الملصق داخل غطا التانكي عشان تعرف النوع المناسب."), color = Palette.dim, fontSize = 12.sp)
 }
