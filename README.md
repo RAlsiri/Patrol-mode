@@ -1,0 +1,47 @@
+# Patrol Mode
+
+Android app that turns a phone into a smart dashboard for a **2014 Nissan Patrol Y62 (VK56VD 5.6L V8)**,
+using an **OBDLink MX+** Bluetooth adapter. Arabic and English.
+
+## Features (v0.1)
+- **Dashboard:** speed, RPM, engine/oil/gearbox temperature, battery, fuel, engine load, live fuel use
+- **V8 health:** fuel trims for both banks, ignition timing, intake air
+- **Fault codes:** scanned every 30 s, explained offline in Arabic/English with a severity level
+  (OK / service soon / stop safely), spoken alert on a new code
+- **Ask Claude:** one tap opens the Claude app with a full diagnosis request
+  (what, how serious, how to fix, cost in AED, where, when). No chassis number is sent.
+- **Safety alerts (offline, spoken):** overheating engine/gearbox/oil, battery not charging, fuel trim, low fuel, speed limit
+- **Desert mode:** pitch/roll tilt gauge (phone sensors), temps, pre-dune checklist
+- **Trip:** distance, fuel used, cost in AED, average L/100km, max temps
+- **Service tracker:** oil, filters, ATF, diffs, coolant, plugs, with editable intervals
+- **Demo mode:** try everything without the adapter
+
+The app only **reads** from the car. The only command that changes anything is "Clear codes", which asks for confirmation.
+
+## Install on the phone
+1. Download `app-debug.apk` to the phone and open it.
+2. Allow "Install unknown apps" for your browser/files app when Android asks.
+3. Open **Patrol Mode** and tap **Demo** to try it.
+
+## Connect to the car
+1. Plug the OBDLink MX+ into the OBD port (under the dashboard, driver side). Turn the ignition ON.
+2. Phone **Settings → Bluetooth**: press the button on the MX+, pair it (PIN `1234` if asked).
+3. In the app: **Settings → Choose paired adapter → OBDLink MX+**.
+4. Tap **Connect** at the top.
+
+## Gearbox (ATF) temperature
+Nissan does not publish the request for transmission temperature. It is configurable in
+**Settings → Gearbox temp (advanced)** and will be found by testing on the car.
+
+## Build
+Requires JDK 17+ and the Android SDK (platform 35).
+```
+./gradlew testDebugUnitTest assembleDebug
+```
+APK: `app/build/outputs/apk/debug/app-debug.apk`
+
+## Roadmap
+- Background service (alerts with the screen off)
+- Prayer times (UAE method)
+- Find gearbox temperature request on the car
+- Optional automatic AI diagnosis

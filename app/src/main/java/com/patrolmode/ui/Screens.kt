@@ -1,0 +1,513 @@
+package com.patrolmode.ui
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.view.Surface
+import android.view.WindowManager
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.patrolmode.CarViewModel
+import com.patrolmode.Conn
+import com.patrolmode.data.ClaudeReport
+import com.patrolmode.data.DtcLibrary
+import com.patrolmode.data.Severity
+import com.patrolmode.obd.CustomPid
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.roundToInt
+
+@Composable
+private fun Page(content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) { content() }
+}
+
+/* ---------------- Connection bar + alerts (shown on top of every page) ---------------- */
+
+@Composable
+fun ConnectionBar(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
+    val conn by vm.conn.collectAsState()
+    val (txt, color) = when (val c = conn) {
+        Conn.Off -> tr("Not connected", "غير متصل") to Palette.dim
+        Conn.Connecting -> tr("Connecting…", "جاري الاتصال…") to Palette.watch
+        is Conn.On -> (if (c.label == "DEMO") tr("Demo mode", "وضع تجريبي") else tr("Connected to car", "متصل بالسيارة")) to Palette.ok
+        is Conn.Failed -> tr("Failed: ", "فشل: ") + c.message to Palette.stop
+    }
+    Row(
+        Modifier.fillMaxWidth().background(Palette.card).padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("●", color = color, fontSize = 16.sp)
+        Spacer(Modifier.width(8.dp))
+        Text(txt, color = Palette.text, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 2)
+        if (conn is Conn.On || conn is Conn.Connecting) {
+            TextButton(onClick = vm::disconnect) { Text(tr("Disconnect", "قطع")) }
+        } else {
+            TextButton(onClick = { requestBt { vm.connectAdapter() } }) { Text(tr("Connect", "اتصال")) }
+            TextButton(onClick = vm::connectDemo) { Text(tr("Demo", "تجربة")) }
+        }
+    }
+}
+
+@Composable
+fun AlertBanner(vm: CarViewModel) {
+    val alerts by vm.alerts.collectAsState()
+    val ar = LocalArabic.current
+    alerts.sortedByDescending { it.severity }.take(2).forEach { a ->
+        Row(
+            Modifier.fillMaxWidth().background(severityColor(a.severity)).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(if (a.severity == Severity.STOP) "⛔" else "⚠️", fontSize = 20.sp)
+            Spacer(Modifier.width(8.dp))
+            Text(if (ar) a.ar else a.en, color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        }
+    }
+}
+
+/* ---------------- Dashboard ---------------- */
+
+@Composable
+fun DashboardScreen(vm: CarViewModel) {
+    val d by vm.data.collectAsState()
+    val faults by vm.faults.collectAsState()
+    Page {
+        Grid2(
+            { ArcGauge(tr("Speed", "السرعة"), d?.speed, tr("km/h", "كم/س"), 0.0, 220.0, it, warn = vm.settings.speedLimit.toDouble()) },
+            { ArcGauge(tr("RPM", "الدوران"), d?.rpm, "rpm", 0.0, 6500.0, it, warn = 5500.0, danger = 6200.0) },
+        )
+        Grid2(
+            { ArcGauge(tr("Engine temp", "حرارة المحرك"), d?.coolant, "°C", 40.0, 130.0, it, warn = 103.0, danger = 110.0) },
+            { ArcGauge(tr("Gearbox temp", "حرارة القير"), d?.atf, "°C", 40.0, 140.0, it, warn = 105.0, danger = 120.0) },
+        )
+        Grid2(
+            { Stat(tr("Battery", "البطارية"), d?.voltage?.let { "%.1f V".format(it) } ?: "--", it) },
+            { Stat(tr("Fuel", "البنزين"), d?.fuelLevel?.let { "${it.roundToInt()}%" } ?: "--", it) },
+        )
+        Grid2(
+            { Stat(tr("Oil temp", "حرارة الزيت"), d?.oil?.let { "${it.roundToInt()}°C" } ?: "--", it) },
+            { Stat(tr("Outside", "الجو"), d?.ambient?.let { "${it.roundToInt()}°C" } ?: "--", it) },
+        )
+        Grid2(
+            { Stat(tr("Engine load", "حمل المحرك"), d?.load?.let { "${it.roundToInt()}%" } ?: "--", it) },
+            { Stat(tr("Fuel use now", "الاستهلاك الآن"), d?.fuelLph?.let { "%.1f L/h".format(it) } ?: "--", it) },
+        )
+        SectionTitle(tr("V8 health", "صحة المحرك V8"))
+        Grid2(
+            { Stat(tr("Fuel trim bank 1", "تعديل الوقود جهة 1"), trim(d?.stftB1, d?.ltftB1), it, trimColor(d?.ltftB1)) },
+            { Stat(tr("Fuel trim bank 2", "تعديل الوقود جهة 2"), trim(d?.stftB2, d?.ltftB2), it, trimColor(d?.ltftB2)) },
+        )
+        Grid2(
+            { Stat(tr("Ignition timing", "توقيت الإشعال"), d?.timing?.let { "%.0f°".format(it) } ?: "--", it) },
+            { Stat(tr("Intake air", "هواء السحب"), d?.intake?.let { "${it.roundToInt()}°C" } ?: "--", it) },
+        )
+        val count = faults.all.size
+        Stat(
+            tr("Fault codes", "أكواد الأعطال"),
+            if (count == 0) tr("None ✓", "لا يوجد ✓") else tr("$count found – open Faults tab", "$count – افتح صفحة الأعطال"),
+            color = if (count == 0) Palette.ok else Palette.watch,
+        )
+        if (d?.atf == null) {
+            Text(
+                tr("Gearbox temperature needs the Nissan transmission request, which we set up in the car after the adapter arrives (Settings → Gearbox temp).",
+                    "حرارة القير تحتاج أمر نيسان الخاص، بنضبطه في السيارة بعد وصول القطعة (الإعدادات ← حرارة القير)."),
+                color = Palette.dim, fontSize = 12.sp,
+            )
+        }
+    }
+}
+
+private fun trim(s: Double?, l: Double?) =
+    if (s == null && l == null) "--" else "S %+.0f%% / L %+.0f%%".format(s ?: 0.0, l ?: 0.0)
+
+private fun trimColor(l: Double?) = when {
+    l == null -> Palette.text
+    abs(l) > 15 -> Palette.stop
+    abs(l) > 10 -> Palette.watch
+    else -> Palette.ok
+}
+
+/* ---------------- Faults ---------------- */
+
+@Composable
+fun FaultsScreen(vm: CarViewModel) {
+    val faults by vm.faults.collectAsState()
+    val d by vm.data.collectAsState()
+    val odo by vm.odometer.collectAsState()
+    val ar = LocalArabic.current
+    val ctx = LocalContext.current
+    var confirmClear by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf<String?>(null) }
+
+    Page {
+        SectionTitle(tr("Fault codes", "أكواد الأعطال"))
+        Text(
+            tr("Checked automatically every 30 seconds.", "يتم الفحص تلقائياً كل 30 ثانية."),
+            color = Palette.dim, fontSize = 13.sp,
+        )
+        when (d?.milOn) {
+            true -> Text(tr("Check-engine light: ON", "لمبة المكينة: شغالة"), color = Palette.watch, fontWeight = FontWeight.Bold)
+            false -> Text(tr("Check-engine light: off", "لمبة المكينة: طافية"), color = Palette.ok)
+            null -> {}
+        }
+        if (faults.all.isEmpty()) {
+            Card(Modifier.fillMaxWidth()) {
+                Text(tr("No fault codes. ✓", "لا توجد أعطال. ✓"), color = Palette.ok, fontSize = 18.sp)
+            }
+        }
+        fun kind(code: String) = when (code) {
+            in faults.stored -> if (ar) "مؤكد" else "Confirmed"
+            in faults.pending -> if (ar) "قيد المراقبة" else "Pending"
+            else -> if (ar) "دائم" else "Permanent"
+        }
+        faults.all.forEach { code ->
+            val info = DtcLibrary.lookup(code)
+            Card(Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(code, color = Palette.gold, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.width(10.dp))
+                        Text(kind(code), color = Palette.dim, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        SeverityBadge(info.severity)
+                    }
+                    Text(if (ar) info.ar else info.en, color = Palette.text, fontSize = 16.sp)
+                }
+            }
+        }
+        Button(
+            onClick = { ClaudeReport.send(ctx, ClaudeReport.build(faults, d, odo, ar)) },
+            modifier = Modifier.fillMaxWidth().height(56.dp),
+        ) { Text(tr("🤖  Ask Claude: what, how, cost, where", "🤖  اسأل Claude: وش العطل، الحل، التكلفة، وين"), fontSize = 16.sp) }
+        Text(
+            tr("Opens your Claude app with a full report (no chassis number is sent). The report is also copied, so you can paste it if needed.",
+                "يفتح تطبيق Claude مع تقرير كامل (بدون رقم القاعدة). التقرير ينسخ أيضاً لو احتجت تلصقه."),
+            color = Palette.dim, fontSize = 12.sp,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = vm::refreshFaults, modifier = Modifier.weight(1f)) { Text(tr("Scan now", "افحص الآن")) }
+            OutlinedButton(
+                onClick = { confirmClear = true }, modifier = Modifier.weight(1f),
+                enabled = faults.all.isNotEmpty(),
+            ) { Text(tr("Clear codes", "مسح الأكواد")) }
+        }
+        msg?.let { Text(it, color = Palette.dim) }
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text(tr("Clear fault codes?", "مسح أكواد الأعطال؟")) },
+            text = {
+                Text(tr("This turns off the check-engine light but does NOT fix the problem. Ask Claude first. Do this with the engine off and ignition ON.",
+                    "هذا يطفي لمبة المكينة لكن ما يصلح العطل. اسأل Claude أول. سوّها والمحرك طافي والسويتش شغال."))
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClear = false
+                    vm.clearFaults { ok -> msg = if (ok) (if (ar) "تم المسح" else "Cleared") else (if (ar) "فشل المسح" else "Clear failed") }
+                }) { Text(tr("Clear", "امسح")) }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(tr("Cancel", "إلغاء")) } },
+        )
+    }
+}
+
+/* ---------------- Desert mode ---------------- */
+
+@Composable
+fun DesertScreen(vm: CarViewModel) {
+    val d by vm.data.collectAsState()
+    val ctx = LocalContext.current
+    var pitch by remember { mutableFloatStateOf(0f) }
+    var roll by remember { mutableFloatStateOf(0f) }
+    var zeroPitch by remember { mutableFloatStateOf(0f) }
+    var zeroRoll by remember { mutableFloatStateOf(0f) }
+
+    DisposableEffect(Unit) {
+        val sm = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        val sensor = sm.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        @Suppress("DEPRECATION")
+        val rotation = (ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.rotation
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(e: SensorEvent) {
+                val (x, y, z) = Triple(e.values[0], e.values[1], e.values[2])
+                // "up" is the phone axis pointing to the sky when mounted upright.
+                val (up, side) = when (rotation) {
+                    Surface.ROTATION_90 -> x to -y
+                    Surface.ROTATION_270 -> -x to y
+                    else -> y to x
+                }
+                val p = Math.toDegrees(atan2(z.toDouble(), up.toDouble())).toFloat()
+                val r = Math.toDegrees(atan2(side.toDouble(), up.toDouble())).toFloat()
+                pitch = pitch * 0.85f + p * 0.15f   // smoothing
+                roll = roll * 0.85f + r * 0.15f
+            }
+            override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+        }
+        sensor?.let { sm.registerListener(listener, it, SensorManager.SENSOR_DELAY_UI) }
+        onDispose { sm.unregisterListener(listener) }
+    }
+
+    val p = pitch - zeroPitch
+    val r = roll - zeroRoll
+    Page {
+        SectionTitle(tr("Desert mode", "وضع البر"))
+        Grid2(
+            { TiltDial(tr("Nose up/down", "الطلعة/النزلة"), p, it) },
+            { TiltDial(tr("Side tilt", "الميلان الجانبي"), r, it) },
+        )
+        if (abs(r) > 25) {
+            Card(Modifier.fillMaxWidth()) {
+                Text(tr("⚠️ Side tilt is high. Turn straight down the dune.", "⚠️ الميلان الجانبي عالي. لف مع النزلة مستقيم."),
+                    color = Palette.stop, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+        }
+        OutlinedButton(onClick = { zeroPitch = pitch; zeroRoll = roll }, modifier = Modifier.fillMaxWidth()) {
+            Text(tr("Set zero (park on flat ground first)", "تصفير (وقف على أرض مستوية أول)"))
+        }
+        Grid2(
+            { ArcGauge(tr("Engine temp", "حرارة المحرك"), d?.coolant, "°C", 40.0, 130.0, it, warn = 103.0, danger = 110.0) },
+            { ArcGauge(tr("Gearbox temp", "حرارة القير"), d?.atf, "°C", 40.0, 140.0, it, warn = 105.0, danger = 120.0) },
+        )
+        Grid2(
+            { Stat(tr("Oil temp", "حرارة الزيت"), d?.oil?.let { "${it.roundToInt()}°C" } ?: "--", it) },
+            { Stat(tr("Engine load", "حمل المحرك"), d?.load?.let { "${it.roundToInt()}%" } ?: "--", it) },
+        )
+        SectionTitle(tr("Before the dunes", "قبل ما تدخل الطعوس"))
+        listOf(
+            "Lower tyre pressure (commonly 15–20 psi for sand) and re-inflate before the road." to "نزّل هواء الكفرات (عادة 15–20 psi للرمل) وارجع عبّيها قبل الشارع.",
+            "Switch to 4H/4L as needed; turn VDC off only in soft sand." to "حوّل على 4H أو 4L حسب الحاجة، وطفي VDC بس في الرمل الناعم.",
+            "Recovery gear: shovel, tow strap, shackles, compressor." to "عدة السحب: مجرفة، حبل سحب، شنكل، كمبروسر.",
+            "Water and fuel for the trip; never go alone." to "ماي وبنزين يكفي، ولا تروح بروحك.",
+        ).forEach { (en, ar) -> Text("• " + tr(en, ar), color = Palette.text, fontSize = 14.sp) }
+    }
+}
+
+@Composable
+private fun TiltDial(label: String, deg: Float, modifier: Modifier) {
+    val c = when { abs(deg) > 30 -> Palette.stop; abs(deg) > 20 -> Palette.watch; else -> Palette.ok }
+    Card(modifier) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+            Canvas(Modifier.fillMaxWidth().aspectRatio(1.6f).rotate(deg)) {
+                val cy = size.height / 2
+                drawLine(c, Offset(size.width * 0.1f, cy), Offset(size.width * 0.9f, cy), strokeWidth = 10f)
+                drawLine(c, Offset(size.width / 2, cy), Offset(size.width / 2, cy - size.height * 0.25f), strokeWidth = 8f)
+            }
+            Text("${deg.roundToInt()}°", color = c, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text(label, color = Palette.dim, fontSize = 13.sp)
+        }
+    }
+}
+
+/* ---------------- Trip + service ---------------- */
+
+@Composable
+fun TripScreen(vm: CarViewModel) {
+    val t by vm.trip.collectAsState()
+    val services by vm.services.collectAsState()
+    val odo by vm.odometer.collectAsState()
+    val price = vm.settings.fuelPrice
+    var odoText by remember(odo) { mutableStateOf(if (odo > 0) odo.toString() else "") }
+    Page {
+        SectionTitle(tr("This trip", "هذي الرحلة"))
+        Grid2(
+            { Stat(tr("Distance", "المسافة"), "%.1f km".format(t.km), it) },
+            { Stat(tr("Fuel cost", "تكلفة البنزين"), "%.2f AED".format(t.litres * price), it, Palette.gold) },
+        )
+        Grid2(
+            { Stat(tr("Fuel used", "البنزين المستهلك"), "%.1f L".format(t.litres), it) },
+            { Stat(tr("Average", "المعدل"), t.lPer100?.let { "%.1f L/100km".format(it) } ?: "--", it) },
+        )
+        Grid2(
+            { Stat(tr("Max engine temp", "أعلى حرارة محرك"), t.maxCoolant?.let { "${it.roundToInt()}°C" } ?: "--", it) },
+            { Stat(tr("Max speed", "أعلى سرعة"), "${t.maxSpeed.roundToInt()} km/h", it) },
+        )
+        Text(tr("Fuel figures are estimated from the air-flow sensor.", "أرقام البنزين تقديرية من حساس الهواء."), color = Palette.dim, fontSize = 12.sp)
+        OutlinedButton(onClick = vm::resetTrip, modifier = Modifier.fillMaxWidth()) { Text(tr("Start new trip", "رحلة جديدة")) }
+
+        SectionTitle(tr("Service tracker", "متابعة الصيانة"))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = odoText, onValueChange = { odoText = it.filter(Char::isDigit) },
+                label = { Text(tr("Odometer (km)", "العداد (كم)")) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f), singleLine = true,
+            )
+            Spacer(Modifier.width(8.dp))
+            Button(onClick = { odoText.toIntOrNull()?.let(vm::setOdometer) }) { Text(tr("Save", "حفظ")) }
+        }
+        services.forEach { s ->
+            val left = s.remainingKm(odo)
+            val c = when { s.lastDoneKm == 0 || odo == 0 -> Palette.dim; left < 0 -> Palette.stop; left < 1000 -> Palette.watch; else -> Palette.ok }
+            Card(Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(tr(s.en, s.ar), color = Palette.text, fontSize = 16.sp)
+                        Text(
+                            when {
+                                odo == 0 -> tr("Enter odometer above", "أدخل العداد فوق")
+                                s.lastDoneKm == 0 -> tr("Every ${s.intervalKm} km – tap Done when serviced", "كل ${s.intervalKm} كم – اضغط تم عند الصيانة")
+                                left < 0 -> tr("Overdue by ${-left} km", "متأخر ${-left} كم")
+                                else -> tr("Due in $left km", "باقي $left كم")
+                            },
+                            color = c, fontSize = 13.sp,
+                        )
+                    }
+                    TextButton(onClick = { vm.markServiceDone(s) }, enabled = odo > 0) { Text(tr("Done", "تم")) }
+                }
+            }
+        }
+        Text(tr("Intervals are suggested for hot, dusty use. Check your Nissan service booklet.",
+            "المدد مقترحة للاستخدام الحار والغبار. راجع كتيب صيانة نيسان."), color = Palette.dim, fontSize = 12.sp)
+    }
+}
+
+/* ---------------- Settings ---------------- */
+
+@SuppressLint("MissingPermission")
+@Composable
+fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
+    val ctx = LocalContext.current
+    val ar by vm.arabic.collectAsState()
+    val s = vm.settings
+    var adapterName by remember { mutableStateOf(s.adapterName) }
+    var showPicker by remember { mutableStateOf(false) }
+    var speed by remember { mutableStateOf(s.speedLimit.toString()) }
+    var fuel by remember { mutableStateOf(s.fuelPrice.toString()) }
+    var voice by remember { mutableStateOf(s.voiceAlerts) }
+    val atf = s.atfPid
+    var atfHeader by remember { mutableStateOf(atf.header) }
+    var atfCmd by remember { mutableStateOf(atf.command) }
+    var atfByte by remember { mutableStateOf(atf.byteIndex.toString()) }
+    var atfOffset by remember { mutableStateOf(atf.offset.toString()) }
+
+    Page {
+        SectionTitle(tr("Settings", "الإعدادات"))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("العربية", color = Palette.text, modifier = Modifier.weight(1f), fontSize = 16.sp)
+            Switch(checked = ar, onCheckedChange = vm::setArabic)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Voice alerts", "التنبيهات الصوتية"), color = Palette.text, modifier = Modifier.weight(1f), fontSize = 16.sp)
+            Switch(checked = voice, onCheckedChange = { voice = it; s.voiceAlerts = it })
+        }
+
+        SectionTitle(tr("OBD adapter", "قطعة OBD"))
+        Text(adapterName ?: tr("None chosen", "لم يتم الاختيار"), color = Palette.text)
+        Button(onClick = { requestBt { showPicker = true } }, modifier = Modifier.fillMaxWidth()) {
+            Text(tr("Choose paired adapter", "اختر القطعة المقترنة"))
+        }
+        Text(
+            tr("First pair the OBDLink MX+ in Android Bluetooth settings (press its button, PIN 1234 if asked), then choose it here.",
+                "أول اقرن OBDLink MX+ من إعدادات البلوتوث في الجوال (اضغط زر القطعة، الرمز 1234 لو طلب)، بعدين اختارها هنا."),
+            color = Palette.dim, fontSize = 12.sp,
+        )
+
+        SectionTitle(tr("Driving", "القيادة"))
+        OutlinedTextField(speed, { speed = it.filter(Char::isDigit); speed.toIntOrNull()?.let { v -> s.speedLimit = v } },
+            label = { Text(tr("Speed alert (km/h, 0 = off)", "تنبيه السرعة (كم/س، 0 = إيقاف)")) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(fuel, { fuel = it; it.toFloatOrNull()?.let { v -> s.fuelPrice = v } },
+            label = { Text(tr("Fuel price (AED per litre)", "سعر البنزين (درهم للتر)")) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
+
+        SectionTitle(tr("Gearbox temp (advanced)", "حرارة القير (متقدم)"))
+        Text(
+            tr("Nissan does not publish this request. We will find the right values together in the car. Leave the command empty to disable.",
+                "نيسان ما تنشر هذا الأمر. بنلقى القيم الصحيحة مع بعض في السيارة. خل الأمر فاضي للإيقاف."),
+            color = Palette.dim, fontSize = 12.sp,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(atfHeader, { atfHeader = it.uppercase() }, label = { Text("Header") }, singleLine = true, modifier = Modifier.weight(1f))
+            OutlinedTextField(atfCmd, { atfCmd = it.uppercase() }, label = { Text("Command") }, singleLine = true, modifier = Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(atfByte, { atfByte = it }, label = { Text("Byte #") }, singleLine = true, modifier = Modifier.weight(1f))
+            OutlinedTextField(atfOffset, { atfOffset = it }, label = { Text("Offset") }, singleLine = true, modifier = Modifier.weight(1f))
+        }
+        OutlinedButton(onClick = {
+            s.atfPid = CustomPid(atfHeader.trim(), atfCmd.trim(), atfByte.toIntOrNull() ?: 0, 1.0, atfOffset.toDoubleOrNull() ?: -40.0)
+        }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save (reconnect to apply)", "حفظ (أعد الاتصال للتطبيق)")) }
+
+        Spacer(Modifier.height(20.dp))
+        Text("Patrol Mode 0.1.0", color = Palette.dim, fontSize = 12.sp)
+    }
+
+    if (showPicker) {
+        val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+        val devices = runCatching { bm.adapter?.bondedDevices?.toList() }.getOrNull().orEmpty()
+        AlertDialog(
+            onDismissRequest = { showPicker = false },
+            title = { Text(tr("Paired devices", "الأجهزة المقترنة")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (devices.isEmpty()) Text(tr("No paired devices. Pair the adapter in Bluetooth settings first.", "ما فيه أجهزة مقترنة. اقرن القطعة من إعدادات البلوتوث أول."))
+                    devices.forEach { dev ->
+                        val name = runCatching { dev.name }.getOrNull() ?: dev.address
+                        Text(
+                            name + "\n" + dev.address,
+                            color = Palette.text,
+                            modifier = Modifier.fillMaxWidth()
+                                .background(Palette.track, RoundedCornerShape(10.dp))
+                                .clickable {
+                                    s.adapterAddress = dev.address
+                                    s.adapterName = name
+                                    adapterName = name
+                                    showPicker = false
+                                }
+                                .padding(12.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showPicker = false }) { Text(tr("Close", "إغلاق")) } },
+        )
+    }
+}
