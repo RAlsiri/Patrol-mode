@@ -18,7 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Landscape
 import androidx.compose.material.icons.filled.Route
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -44,6 +44,7 @@ import com.patrolmode.ui.FaultsScreen
 import com.patrolmode.ui.LocalArabic
 import com.patrolmode.ui.Palette
 import com.patrolmode.ui.PatrolTheme
+import com.patrolmode.ui.RoadScreen
 import com.patrolmode.ui.SettingsScreen
 import com.patrolmode.ui.TripScreen
 import com.patrolmode.ui.tr
@@ -56,6 +57,24 @@ class MainActivity : ComponentActivity() {
     private val btPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) pendingBtAction?.invoke()
         pendingBtAction = null
+    }
+
+    private var pendingLocAction: (() -> Unit)? = null
+    private val locPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        if (r.values.any { it }) pendingLocAction?.invoke()
+        pendingLocAction = null
+    }
+
+    /** Runs [action] once location permission is granted. */
+    private fun withLocation(action: () -> Unit) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        ) {
+            action()
+        } else if (pendingLocAction == null) {
+            pendingLocAction = action
+            locPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
     }
 
     /** Runs [action] once Bluetooth permission is granted (Android 12+ asks at runtime). */
@@ -81,7 +100,7 @@ class MainActivity : ComponentActivity() {
                 LocalArabic provides arabic,
                 LocalLayoutDirection provides if (arabic) LayoutDirection.Rtl else LayoutDirection.Ltr,
             ) {
-                PatrolTheme { App(vm, ::withBluetooth) }
+                PatrolTheme { App(vm, ::withBluetooth, ::withLocation) }
             }
         }
     }
@@ -92,23 +111,25 @@ private data class Tab(val en: String, val ar: String, val icon: ImageVector)
 private val tabs = listOf(
     Tab("Dashboard", "الرئيسية", Icons.Filled.Speed),
     Tab("Faults", "الأعطال", Icons.Filled.Build),
+    Tab("Road", "الطريق", Icons.Filled.Map),
     Tab("Desert", "البر", Icons.Filled.Landscape),
     Tab("Trip", "الرحلة", Icons.Filled.Route),
-    Tab("Settings", "الإعدادات", Icons.Filled.Settings),
 )
 
 @androidx.compose.runtime.Composable
-private fun App(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
+private fun App(vm: CarViewModel, requestBt: (() -> Unit) -> Unit, requestLocation: (() -> Unit) -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val settingsTab = 99
     Column(Modifier.fillMaxSize().background(Palette.bg).safeDrawingPadding()) {
-        ConnectionBar(vm, requestBt)
+        ConnectionBar(vm, requestBt, openSettings = { tab = settingsTab })
         AlertBanner(vm)
         Box(Modifier.weight(1f)) {
             when (tab) {
                 0 -> DashboardScreen(vm)
                 1 -> FaultsScreen(vm)
-                2 -> DesertScreen(vm)
-                3 -> TripScreen(vm)
+                2 -> RoadScreen(vm, requestLocation)
+                3 -> DesertScreen(vm, requestLocation)
+                4 -> TripScreen(vm)
                 else -> SettingsScreen(vm, requestBt)
             }
         }

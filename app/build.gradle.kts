@@ -12,8 +12,8 @@ android {
         applicationId = "com.patrolmode"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.3.0"
     }
 
     buildTypes {
@@ -43,6 +43,8 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // Offline prayer time calculation (MIT licence)
+    implementation("com.batoulapps.adhan:adhan:1.2.1")
 
     testImplementation("junit:junit:4.13.2")
 }

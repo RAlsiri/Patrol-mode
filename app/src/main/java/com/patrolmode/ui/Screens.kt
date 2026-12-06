@@ -27,6 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import com.patrolmode.data.FaultRecord
@@ -75,7 +77,7 @@ private fun Page(content: @Composable () -> Unit) {
 /* ---------------- Connection bar + alerts (shown on top of every page) ---------------- */
 
 @Composable
-fun ConnectionBar(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
+fun ConnectionBar(vm: CarViewModel, requestBt: (() -> Unit) -> Unit, openSettings: () -> Unit) {
     val conn by vm.conn.collectAsState()
     val (txt, color) = when (val c = conn) {
         Conn.Off -> tr("Not connected", "غير متصل") to Palette.dim
@@ -95,6 +97,9 @@ fun ConnectionBar(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         } else {
             TextButton(onClick = { requestBt { vm.connectAdapter() } }) { Text(tr("Connect", "اتصال")) }
             TextButton(onClick = vm::connectDemo) { Text(tr("Demo", "تجربة")) }
+        }
+        androidx.compose.material3.IconButton(onClick = openSettings) {
+            androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = tr("Settings", "الإعدادات"), tint = Palette.dim)
         }
     }
 }
@@ -144,9 +149,10 @@ fun DashboardScreen(vm: CarViewModel) {
         )
         SectionTitle(tr("V8 health", "صحة المحرك V8"))
         Grid2(
-            { Stat(tr("Fuel trim bank 1", "تعديل الوقود جهة 1"), trim(d?.stftB1, d?.ltftB1), it, trimColor(d?.ltftB1)) },
-            { Stat(tr("Fuel trim bank 2", "تعديل الوقود جهة 2"), trim(d?.stftB2, d?.ltftB2), it, trimColor(d?.ltftB2)) },
+            { Stat(tr("Fuel mix – bank 1", "خلطة البترول – الجهة 1"), trim(d?.stftB1, d?.ltftB1), it, trimColor(d?.ltftB1)) },
+            { Stat(tr("Fuel mix – bank 2", "خلطة البترول – الجهة 2"), trim(d?.stftB2, d?.ltftB2), it, trimColor(d?.ltftB2)) },
         )
+        FuelTrimHelp()
         Grid2(
             { Stat(tr("Ignition timing", "توقيت الإشعال"), d?.timing?.let { "%.0f°".format(it) } ?: "--", it) },
             { Stat(tr("Intake air", "هواء السحب"), d?.intake?.let { "${it.roundToInt()}°C" } ?: "--", it) },
@@ -359,7 +365,7 @@ private fun FaultHistory(vm: CarViewModel) {
 /* ---------------- Desert mode ---------------- */
 
 @Composable
-fun DesertScreen(vm: CarViewModel) {
+fun DesertScreen(vm: CarViewModel, requestLocation: (() -> Unit) -> Unit) {
     val d by vm.data.collectAsState()
     val ctx = LocalContext.current
     var pitch by remember { mutableFloatStateOf(0f) }
@@ -397,17 +403,17 @@ fun DesertScreen(vm: CarViewModel) {
     Page {
         SectionTitle(tr("Desert mode", "وضع البر"))
         Grid2(
-            { TiltDial(tr("Nose up/down", "الطلعة/النزلة"), p, it) },
-            { TiltDial(tr("Side tilt", "الميلان الجانبي"), r, it) },
+            { TiltDial(tr("Nose up/down", "الميلان قدّام وورا"), p, it) },
+            { TiltDial(tr("Side tilt", "الميلان على الجنب"), r, it) },
         )
         if (abs(r) > 25) {
             Card(Modifier.fillMaxWidth()) {
-                Text(tr("⚠️ Side tilt is high. Turn straight down the dune.", "⚠️ الميلان الجانبي وايد. لفّ ونزّل عدل مع الطعس."),
+                Text(tr("⚠️ Side tilt is high. Turn straight down the dune.", "⚠️ السيارة مايلة وايد على الجنب. لا تقطع الطعس بالعرض، نزّل عدل."),
                     color = Palette.stop, fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
         }
         OutlinedButton(onClick = { zeroPitch = pitch; zeroRoll = roll }, modifier = Modifier.fillMaxWidth()) {
-            Text(tr("Set zero (park on flat ground first)", "تصفير (وقّف على أرض مستوية أول)"))
+            Text(tr("Set zero (park on flat ground first)", "صفّر القراءة (وقّف على أرض مستوية أول)"))
         }
         Grid2(
             { ArcGauge(tr("Engine temp", "حرارة المحرك"), d?.coolant, "°C", 40.0, 130.0, it, warn = 103.0, danger = 110.0) },
@@ -417,12 +423,13 @@ fun DesertScreen(vm: CarViewModel) {
             { Stat(tr("Oil temp", "حرارة الزيت"), d?.oil?.let { "${it.roundToInt()}°C" } ?: "--", it) },
             { Stat(tr("Engine load", "حمل المحرك"), d?.load?.let { "${it.roundToInt()}%" } ?: "--", it) },
         )
-        SectionTitle(tr("Before the dunes", "قبل لا تدخل الطعوس"))
+        BackToStartCard(vm, requestLocation)
+        SectionTitle(tr("Before the dunes", "قبل لا تطلع البر"))
         listOf(
-            "Lower tyre pressure (commonly 15–20 psi for sand) and re-inflate before the road." to "نزّل هوا التواير (عادةً 15–20 psi للرمل) ورجّع عبّيها قبل الشارع.",
-            "Switch to 4H/4L as needed; turn VDC off only in soft sand." to "حوّل على 4H أو 4L على حسب الحاجة، وبنّد الـVDC بس في الرمل الناعم.",
-            "Recovery gear: shovel, tow strap, shackles, compressor." to "عدّة السحب: هيب، حبل سحب، شناكل، كمبروسر.",
-            "Water and fuel for the trip; never go alone." to "ماي وبترول يكفي، ولا تطلع البر بروحك.",
+            "Lower tyre pressure (commonly 15–20 psi for sand) and re-inflate before the road." to "نزّل هوا التواير للرمل (عادةً 15–20 psi)، وعبّيها قبل لا ترد الشارع.",
+            "Switch to 4H/4L as needed; turn VDC off only in soft sand." to "حطّها على 4H أو 4L على حسب الرمل، وبنّد الـVDC في الرمل الناعم بس.",
+            "Recovery gear: shovel, tow strap, shackles, compressor." to "عدّة السحب: مسحاة، حبل سحب، شناكل، كمبروسر هوا.",
+            "Water and fuel for the trip; never go alone." to "خذ ماي وبترول زيادة، ولا تطلع البر بروحك، خلّك ويّا ربعك.",
         ).forEach { (en, ar) -> Text("• " + tr(en, ar), color = Palette.text, fontSize = 14.sp) }
     }
 }
@@ -452,6 +459,7 @@ fun TripScreen(vm: CarViewModel) {
     val odo by vm.odometer.collectAsState()
     val price by vm.fuelPrice.collectAsState()
     var odoText by remember(odo) { mutableStateOf(if (odo > 0) odo.toString() else "") }
+    val odoAuto by vm.odometerFromCar.collectAsState()
     Page {
         SectionTitle(tr("This trip", "هالرحلة"))
         Grid2(
@@ -468,12 +476,20 @@ fun TripScreen(vm: CarViewModel) {
         )
         Text(tr("Fuel figures are estimated from the air-flow sensor.", "أرقام البترول تقريبية من حساس الهوا."), color = Palette.dim, fontSize = 12.sp)
         OutlinedButton(onClick = vm::resetTrip, modifier = Modifier.fillMaxWidth()) { Text(tr("Start new trip", "رحلة جديدة")) }
+        FuelPriceSettings(vm)
 
         SectionTitle(tr("Service tracker", "متابعة الصيانة"))
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = odoText, onValueChange = { odoText = it.filter(Char::isDigit) },
                 label = { Text(tr("Odometer (km)", "العداد (كم)")) },
+                supportingText = {
+                    Text(
+                        if (odoAuto) tr("Read from the car automatically", "ينقرا من السيارة تلقائياً")
+                        else tr("Enter it once from the dashboard; the app then adds the km you drive.", "اكتبه مرة وحدة من طبلون السيارة، وبعدها التطبيق يزيد الكيلوات بروحه."),
+                        fontSize = 11.sp,
+                    )
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1f), singleLine = true,
             )
@@ -535,6 +551,12 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
             Switch(checked = voice, onCheckedChange = { voice = it; s.voiceAlerts = it })
         }
 
+        var prayer by remember { mutableStateOf(s.prayerAlerts) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Prayer time voice reminder", "تنبيه صوتي لوقت الصلاة"), color = Palette.text, modifier = Modifier.weight(1f), fontSize = 16.sp)
+            Switch(checked = prayer, onCheckedChange = { prayer = it; s.prayerAlerts = it })
+        }
+
         SectionTitle(tr("OBD adapter", "قطعة OBD"))
         Text(adapterName ?: tr("None chosen", "لم يتم الاختيار"), color = Palette.text)
         Button(onClick = { requestBt { showPicker = true } }, modifier = Modifier.fillMaxWidth()) {
@@ -550,7 +572,6 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         OutlinedTextField(speed, { speed = it.filter(Char::isDigit); speed.toIntOrNull()?.let { v -> s.speedLimit = v } },
             label = { Text(tr("Speed alert (km/h, 0 = off)", "تنبيه السرعة (كم/س، 0 = إيقاف)")) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
-        FuelPriceSettings(vm)
 
         SectionTitle(tr("Gearbox temp (advanced)", "حرارة الجير (متقدم)"))
         Text(
@@ -571,7 +592,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save (reconnect to apply)", "حفظ (أعد الاتصال للتطبيق)")) }
 
         Spacer(Modifier.height(20.dp))
-        Text("Patrol Mode 0.2.0", color = Palette.dim, fontSize = 12.sp)
+        Text("Patrol Mode 0.3.0", color = Palette.dim, fontSize = 12.sp)
     }
 
     if (showPicker) {
@@ -655,4 +676,27 @@ private fun FuelPriceSettings(vm: CarViewModel) {
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
     }
     Text(tr("Check the label inside your fuel cap for the right grade.", "شوف الملصق داخل غطا التانكي عشان تعرف النوع المناسب."), color = Palette.dim, fontSize = 12.sp)
+}
+
+@Composable
+private fun FuelTrimHelp() {
+    var open by remember { mutableStateOf(false) }
+    TextButton(onClick = { open = !open }) { Text(tr("ⓘ What is fuel mix (fuel trim)?", "ⓘ شو يعني خلطة البترول؟")) }
+    if (open) Card(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(tr(
+                "The V8 has two sides (banks) of 4 cylinders each. The engine computer keeps adjusting how much petrol it sprays on each side so the air/petrol mix stays right.",
+                "مكينة الـV8 فيها جهتين، كل جهة فيها 4 سلندرات. كمبيوتر المكينة يزيد وينقّص البترول في كل جهة عشان تظل خلطة الهوا والبترول مضبوطة."),
+                color = Palette.text, fontSize = 14.sp)
+            Text(tr("S = short term (right now), L = long term (what it learned over days).", "S = قصير (الحين)، L = طويل (اللي تعلّمه الكمبيوتر على أيام)."),
+                color = Palette.text, fontSize = 14.sp)
+            Text(tr("🟢 Between −10% and +10%: normal.", "🟢 بين −10% و +10%: طبيعي."), color = Palette.ok, fontSize = 14.sp)
+            Text(tr("🟡 Above +10%: the computer is ADDING petrol – usually an air leak, dirty air-flow sensor or weak fuel pump.",
+                "🟡 فوق +10%: الكمبيوتر قاعد يزيد بترول – غالباً تهريب هوا، حساس الهوا وسخ، أو طرمبة البترول ضعيفة."), color = Palette.watch, fontSize = 14.sp)
+            Text(tr("🟡 Below −10%: it is REMOVING petrol – usually a leaking injector or a sensor reading wrong.",
+                "🟡 تحت −10%: الكمبيوتر قاعد ينقّص بترول – غالباً بخاخ يهرّب أو حساس يقرا غلط."), color = Palette.watch, fontSize = 14.sp)
+            Text(tr("If only one side is off, the problem is on that side of the engine.", "لو جهة وحدة بس فيها فرق، المشكلة في هذيك الجهة من المكينة."),
+                color = Palette.dim, fontSize = 13.sp)
+        }
+    }
 }
