@@ -444,7 +444,7 @@ fun DesertScreen(vm: CarViewModel, requestLocation: (() -> Unit) -> Unit) {
             { Stat(tr("Engine load", "حمل المحرك"), d?.load?.let { "${it.roundToInt()}%" } ?: "--", it) },
         )
         TiresCard(vm, desert = true)
-        BackToStartCard(vm, requestLocation)
+        DesertNavigator(vm, requestLocation)
         SectionTitle(tr("Before the dunes", "قبل لا تطلع البر"))
         listOf(
             "Lower tyre pressure (commonly 15–20 psi for sand) and re-inflate before the road." to "نزّل هوا التواير للرمل (عادةً 15–20 psi)، وعبّيها قبل لا ترد الشارع.",
@@ -656,7 +656,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save (reconnect to apply)", "حفظ (أعد الاتصال للتطبيق)")) }
 
         Spacer(Modifier.height(20.dp))
-        Text("Patrol Mode 0.8.1", color = Palette.dim, fontSize = 12.sp)
+        Text("Patrol Mode 0.9.0", color = Palette.dim, fontSize = 12.sp)
     }
 
     if (showPicker) {

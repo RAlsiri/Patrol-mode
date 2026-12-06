@@ -22,8 +22,18 @@ class DriveService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val text = intent?.getStringExtra(EXTRA_TEXT) ?: "Patrol Mode"
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
-        ServiceCompat.startForeground(this, ID, build(this, text), type)
+        // Car connection = connected device; desert trail recording = location (keeps GPS on with the screen off).
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            (if (obdActive || !trailActive) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0) or
+                (if (trailActive && hasLocation(this)) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0)
+        } else 0
+        try {
+            ServiceCompat.startForeground(this, ID, build(this, text), type)
+        } catch (e: Exception) {
+            // e.g. Bluetooth permission missing while only recording the trail: fall back to location only.
+            val loc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && hasLocation(this)) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+            runCatching { ServiceCompat.startForeground(this, ID, build(this, text), loc) }.onFailure { stopSelf() }
+        }
         return START_NOT_STICKY
     }
 
@@ -46,11 +56,32 @@ class DriveService : Service() {
                 .setContentIntent(openApp(ctx))
                 .build()
 
-        fun start(ctx: Context, text: String) = runCatching {
+        @Volatile private var obdActive = false
+        @Volatile private var trailActive = false
+        private var trailText = "Recording desert trail"
+
+        private fun hasLocation(ctx: Context) = ContextCompat.checkSelfPermission(ctx,
+            android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+        private fun launch(ctx: Context, text: String) = runCatching {
             ContextCompat.startForegroundService(ctx, Intent(ctx, DriveService::class.java).putExtra(EXTRA_TEXT, text))
         }
 
-        fun stop(ctx: Context) { ctx.stopService(Intent(ctx, DriveService::class.java)) }
+        /** Car connection (or waiting for the car) needs the service. */
+        fun start(ctx: Context, text: String): Result<Any?> { obdActive = true; return launch(ctx, text) }
+
+        fun stop(ctx: Context) {
+            obdActive = false
+            if (trailActive) launch(ctx, trailText) else ctx.stopService(Intent(ctx, DriveService::class.java))
+        }
+
+        /** Desert trail recording needs GPS to keep running with the screen off. */
+        fun startTrail(ctx: Context, text: String) { trailActive = true; trailText = text; launch(ctx, text) }
+
+        fun stopTrail(ctx: Context) {
+            trailActive = false
+            if (!obdActive) ctx.stopService(Intent(ctx, DriveService::class.java))
+        }
 
         /** Heads-up alert (overheating, new fault code) that shows even over Maps or Waze. */
         @android.annotation.SuppressLint("MissingPermission") // checked by areNotificationsEnabled

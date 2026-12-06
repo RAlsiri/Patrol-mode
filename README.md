@@ -74,3 +74,10 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`
 5. Study coding (comfort settings) for the Y62; only reversible settings, with a backup of the original value first.
 6. Later: car-screen version if an Android Auto box is fitted.
 
+## Desert navigator (v0.9.0), works with no signal
+- Uses the phone's GPS (satellites). The car's GPS is not available over OBD, and is not needed.
+- Record the trail (keeps going with the screen off), then "back on my tracks" leads you out the way you came.
+- Saved points with arrow and distance; camp mark; north-up sketch of trail, route, points and you.
+- GPX export/import to share routes with friends or desert clubs.
+- My location: big coordinates (decimal and degrees/minutes/seconds), send by SMS, 999 / 998 buttons.
+

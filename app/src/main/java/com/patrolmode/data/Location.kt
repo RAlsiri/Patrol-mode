@@ -114,3 +114,40 @@ object Navigator {
         }
     }
 }
+
+/** Keeps the recorded trail and an imported route on the phone (survives app restarts). */
+class TrailStore(private val context: Context) {
+    private val trailFile get() = java.io.File(context.filesDir, "trail.csv")
+    private val routeFile get() = java.io.File(context.filesDir, "route.csv")
+    private val p = context.getSharedPreferences("trail", Context.MODE_PRIVATE)
+
+    var recording: Boolean
+        get() = p.getBoolean("rec", false)
+        set(v) = p.edit().putBoolean("rec", v).apply()
+
+    var routeName: String?
+        get() = p.getString("routeName", null)
+        set(v) = p.edit().putString("routeName", v).apply()
+
+    private fun read(f: java.io.File): List<TrackPoint> = runCatching {
+        if (!f.exists()) return emptyList()
+        f.readLines().mapNotNull { l ->
+            val c = l.split(',')
+            if (c.size < 2) null else TrackPoint(c[0].toDouble(), c[1].toDouble(), c.getOrNull(2)?.toLongOrNull() ?: 0)
+        }
+    }.getOrDefault(emptyList())
+
+    private fun write(f: java.io.File, list: List<TrackPoint>) =
+        f.writeText(list.joinToString("\n") { "%.6f,%.6f,%d".format(java.util.Locale.US, it.lat, it.lon, it.t) })
+
+    fun loadTrail() = read(trailFile)
+    fun appendTrail(pt: TrackPoint) = runCatching {
+        trailFile.appendText((if (trailFile.exists() && trailFile.length() > 0) "\n" else "") +
+            "%.6f,%.6f,%d".format(java.util.Locale.US, pt.lat, pt.lon, pt.t))
+    }
+    fun clearTrail() { trailFile.delete() }
+
+    fun loadRoute() = read(routeFile)
+    fun saveRoute(list: List<TrackPoint>) = write(routeFile, list)
+    fun clearRoute() { routeFile.delete(); routeName = null }
+}
