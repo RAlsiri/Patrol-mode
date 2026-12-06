@@ -59,3 +59,18 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`
 - While driving, the main screen shows one traffic light per system (engine, gearbox, battery, fuel & air, exhaust & self-tests, tyres, other modules, service): 🟢 OK, 🟡 check soon, 🔴 stop safely.
 - With "wait for the car" on, the app waits in the background when the car is off and reconnects as soon as the adapter wakes up.
 - Optional: pick the Patrol's own Bluetooth (radio/hands-free) so the app wakes up the moment the phone joins the car, even if it was closed.
+
+## Scanner features (v0.8.0)
+- Faster gauges: up to 6 readings per request on CAN (falls back to one by one automatically), and only PIDs the car reports as supported are asked for.
+- Freeze frame (mode 02): the readings the car saved when the fault code was stored, shown under the faults.
+- Misfire counters per cylinder (mode 06, MIDs A2–A9): bars for all 8 cylinders on the main page.
+- New "الأداء" (Performance) page: 0–100 km/h and 1/4-mile timer with best times, estimated engine and wheel horsepower, live graphs (last hour), and CSV export to share with a workshop.
+
+## To do when the OBDLink MX+ arrives (group B)
+1. Run the Lab scans (gearbox + tyres), cold and warm; set the ATF CustomPid and TireConfig from the log.
+2. Check whether the free OBDLink app enhanced add-on covers the 2014 Patrol; use it to confirm the gearbox temperature and tyre values.
+3. Full scan of every module (ABS, airbag, gearbox, 4×4, TPMS, body): read and clear codes with Emirati explanations (UDS service 19 / KWP 18 per module header).
+4. Confirm odometer PID A6, multi-PID speed, freeze frame and mode 06 misfire counters on the real car.
+5. Study coding (comfort settings) for the Y62; only reversible settings, with a backup of the original value first.
+6. Later: car-screen version if an Android Auto box is fitted.
+

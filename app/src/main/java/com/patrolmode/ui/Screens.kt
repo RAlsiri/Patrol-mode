@@ -156,6 +156,8 @@ fun DashboardScreen(vm: CarViewModel, openFaults: () -> Unit = {}) {
             { Stat(tr("Fuel mix – bank 2", "خلطة البترول – الجهة 2"), trim(d?.stftB2, d?.ltftB2), it, trimColor(d?.ltftB2)) },
         )
         FuelTrimHelp()
+        val misfires by vm.misfires.collectAsState()
+        misfires?.let { MisfireCard(it, vm::refreshMisfires) }
         Grid2(
             { Stat(tr("Ignition timing", "توقيت الإشعال"), d?.timing?.let { "%.0f°".format(it) } ?: "--", it) },
             { Stat(tr("Intake air", "هواء السحب"), d?.intake?.let { "${it.roundToInt()}°C" } ?: "--", it) },
@@ -235,6 +237,8 @@ fun FaultsScreen(vm: CarViewModel) {
                 }
             }
         }
+        val freeze by vm.freeze.collectAsState()
+        freeze?.let { FreezeFrameCard(it) }
         Button(
             onClick = { ClaudeReport.send(ctx, ClaudeReport.build(faults, d, odo, ar)) },
             modifier = Modifier.fillMaxWidth().height(56.dp),
@@ -640,7 +644,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save (reconnect to apply)", "حفظ (أعد الاتصال للتطبيق)")) }
 
         Spacer(Modifier.height(20.dp))
-        Text("Patrol Mode 0.7.2", color = Palette.dim, fontSize = 12.sp)
+        Text("Patrol Mode 0.8.0", color = Palette.dim, fontSize = 12.sp)
     }
 
     if (showPicker) {

@@ -55,6 +55,10 @@ interface CarSource {
     /** Raw request to one module, for finding manufacturer data. Null when not supported (demo). */
     suspend fun raw(header: String, command: String): String?
     suspend fun vin(): String?
+    /** Readings stored with the fault code (mode 02). */
+    suspend fun freezeFrame(): FreezeFrame?
+    /** Misfire counters per cylinder (mode 06). */
+    suspend fun misfires(): List<Misfire>?
     fun stop()
 }
 
@@ -72,24 +76,17 @@ class RealCarSource(
         tick++
         // Fast values every poll; slow values every 5th poll to keep the refresh rate high.
         val slow = tick % 5 == 1
+        val fast = listOf(Pid.RPM, Pid.SPEED, Pid.COOLANT_TEMP, Pid.ENGINE_LOAD, Pid.THROTTLE, Pid.MAF)
+        val slowList = listOf(Pid.INTAKE_TEMP, Pid.OIL_TEMP, Pid.MAP, Pid.TIMING, Pid.FUEL_LEVEL, Pid.MODULE_VOLTAGE,
+            Pid.AMBIENT_TEMP, Pid.STFT_B1, Pid.LTFT_B1, Pid.STFT_B2, Pid.LTFT_B2)
+        // One request carries up to 6 readings, so the gauges refresh several times faster.
+        val v = elm.readMany(if (slow) fast + slowList else fast)
         return CarData(
-            rpm = elm.read(Pid.RPM),
-            speed = elm.read(Pid.SPEED),
-            coolant = elm.read(Pid.COOLANT_TEMP),
-            load = elm.read(Pid.ENGINE_LOAD),
-            throttle = elm.read(Pid.THROTTLE),
-            maf = elm.read(Pid.MAF),
-            intake = if (slow) elm.read(Pid.INTAKE_TEMP) else null,
-            oil = if (slow) elm.read(Pid.OIL_TEMP) else null,
-            map = if (slow) elm.read(Pid.MAP) else null,
-            timing = if (slow) elm.read(Pid.TIMING) else null,
-            fuelLevel = if (slow) elm.read(Pid.FUEL_LEVEL) else null,
-            voltage = if (slow) elm.read(Pid.MODULE_VOLTAGE) else null,
-            ambient = if (slow) elm.read(Pid.AMBIENT_TEMP) else null,
-            stftB1 = if (slow) elm.read(Pid.STFT_B1) else null,
-            ltftB1 = if (slow) elm.read(Pid.LTFT_B1) else null,
-            stftB2 = if (slow) elm.read(Pid.STFT_B2) else null,
-            ltftB2 = if (slow) elm.read(Pid.LTFT_B2) else null,
+            rpm = v[Pid.RPM], speed = v[Pid.SPEED], coolant = v[Pid.COOLANT_TEMP],
+            load = v[Pid.ENGINE_LOAD], throttle = v[Pid.THROTTLE], maf = v[Pid.MAF],
+            intake = v[Pid.INTAKE_TEMP], oil = v[Pid.OIL_TEMP], map = v[Pid.MAP], timing = v[Pid.TIMING],
+            fuelLevel = v[Pid.FUEL_LEVEL], voltage = v[Pid.MODULE_VOLTAGE], ambient = v[Pid.AMBIENT_TEMP],
+            stftB1 = v[Pid.STFT_B1], ltftB1 = v[Pid.LTFT_B1], stftB2 = v[Pid.STFT_B2], ltftB2 = v[Pid.LTFT_B2],
             atf = if (slow && atfPid.enabled) readAtf() else null,
             tires = if (tick % 25 == 1 && tirePid.enabled) readTires() else null,
             milOn = if (slow) elm.milOn() else null,
@@ -120,6 +117,8 @@ class RealCarSource(
     override suspend fun raw(header: String, command: String): String? =
         runCatching { elm.raw(header, command) }.getOrElse { "ERROR: ${it.message}" }
     override suspend fun vin() = elm.vin()
+    override suspend fun freezeFrame() = runCatching { elm.freezeFrame() }.getOrNull()
+    override suspend fun misfires() = runCatching { elm.misfires() }.getOrNull()
     override fun stop() = elm.close()
 }
 
@@ -135,7 +134,8 @@ class DemoCarSource : CarSource {
 
     override suspend fun poll(): CarData {
         t += 1
-        val speed = max(0.0, 70 + 50 * sin(t / 25))
+        // Includes short stops, so the 0–100 timer can be tried in the demo.
+        val speed = max(0.0, 60 + 80 * sin(t / 25))
         val rpm = 750 + speed * 22 + Random.nextDouble(-40.0, 40.0)
         coolant = min(92.0, coolant + 0.4)
         atf = min(88.0, atf + 0.25)
@@ -167,6 +167,13 @@ class DemoCarSource : CarSource {
         return kinds.mapIndexed { i, k -> Monitor(k, complete = i < done) }
     }
     override suspend fun vin() = "DEMO0000000000000"
+    override suspend fun freezeFrame() = if (cleared) null else FreezeFrame("P0174",
+        CarData(rpm = 2350.0, speed = 104.0, coolant = 96.0, load = 61.0, throttle = 24.0, intake = 52.0, map = 58.0,
+            stftB1 = 3.1, ltftB1 = 4.7, stftB2 = 11.7, ltftB2 = 18.8))
+    // Cylinder 3 misfires, matching the demo P0303 code.
+    override suspend fun misfires() = (1..8).map { c ->
+        if (cleared) Misfire(c, 0, 0) else Misfire(c, if (c == 3) 46 else listOf(0, 0, 1, 0, 0, 2, 0, 0)[c - 1], if (c == 3) 31 else 0)
+    }
     override suspend fun odometer(): Double? = null
     override suspend fun raw(header: String, command: String): String? = null
     override fun stop() {}

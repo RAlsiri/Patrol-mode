@@ -14,6 +14,11 @@ class Elm327(private val t: ObdTransport) {
     var protocol: String = "?"
         private set
     private val unsupported = mutableSetOf<Pid>()
+    /** PIDs the car says it supports (from the 0100/0120/… bitmaps); null = unknown. */
+    private var supported: Set<Int>? = null
+    /** Several PIDs per request (CAN only); switched off if the car does not answer that way. */
+    var multiOk = true
+        private set
 
     suspend fun init() {
         t.connect()
@@ -30,10 +35,69 @@ class Elm327(private val t: ObdTransport) {
         protocol = ObdParser.lines(t.send("ATDPN")).firstOrNull()?.removePrefix("A") ?: "?"
         // Protocols 6-9 (and A/B/C user CAN) are CAN.
         isCan = protocol.firstOrNull()?.let { it in "6789ABC" } ?: true
+        // Ask which PIDs exist, so we never waste time on ones the Patrol does not have.
+        val sup = ObdParser.pidData(r, 1, 0)?.let { ObdParser.supportedPids(0, it) }?.toMutableSet()
+        if (sup != null) {
+            var base = 0
+            while ((base + 0x20) in sup && base < 0xC0) {
+                base += 0x20
+                val d = ObdParser.pidData(t.send("01%02X".format(base)), 1, base) ?: break
+                sup += ObdParser.supportedPids(base, d)
+            }
+            supported = sup
+        }
+        multiOk = isCan
+    }
+
+    private fun usable(p: Pid) = p !in unsupported && supported?.contains(p.code) != false
+
+    /**
+     * Reads many PIDs fast: up to 6 per request on CAN instead of one by one.
+     * Falls back to single requests if the car does not answer multi-PID requests.
+     */
+    suspend fun readMany(pids: List<Pid>): Map<Pid, Double> {
+        val want = pids.filter(::usable)
+        if (!multiOk) return want.mapNotNull { p -> read(p)?.let { p to it } }.toMap()
+        val out = mutableMapOf<Pid, Double>()
+        for (chunk in want.chunked(6)) {
+            val raw = t.send("01" + chunk.joinToString("") { "%02X".format(it.code) })
+            val got = ObdParser.multiPid(raw, chunk.associate { it.code to it.minBytes })
+            if (got.isEmpty() && chunk.size > 1) {
+                // Car did not like it: go back to one at a time from now on.
+                multiOk = false
+                want.filter { it !in out }.forEach { p -> read(p)?.let { out[p] = it } }
+                return out
+            }
+            chunk.forEach { p -> got[p.code]?.let { out[p] = p.decode(it) } }
+        }
+        return out
+    }
+
+    /** Mode 02 freeze frame: the code that stored it and the readings at that moment. */
+    suspend fun freezeFrame(): FreezeFrame? {
+        val dtc = ObdParser.freezeData(t.send("020200"), 2)?.takeIf { it.size >= 2 } ?: return null
+        if (dtc[0] == 0 && dtc[1] == 0) return null
+        suspend fun f(p: Pid): Double? = ObdParser.freezeData(t.send("02%02X00".format(p.code)), p.code)
+            ?.takeIf { it.size >= p.minBytes }?.let(p.decode)
+        return FreezeFrame(ObdParser.decodeDtc(dtc[0], dtc[1]), CarData(
+            rpm = f(Pid.RPM), speed = f(Pid.SPEED), coolant = f(Pid.COOLANT_TEMP), load = f(Pid.ENGINE_LOAD),
+            throttle = f(Pid.THROTTLE), intake = f(Pid.INTAKE_TEMP), map = f(Pid.MAP),
+            stftB1 = f(Pid.STFT_B1), ltftB1 = f(Pid.LTFT_B1), stftB2 = f(Pid.STFT_B2), ltftB2 = f(Pid.LTFT_B2),
+        ))
+    }
+
+    /** Mode 06 misfire counters for cylinders 1–8 (CAN cars). Null if the car does not report them. */
+    suspend fun misfires(): List<Misfire>? {
+        if (!isCan) return null
+        val out = (1..8).map { cyl ->
+            val r = ObdParser.mode06(t.send("06%02X".format(0xA1 + cyl), 3000), 0xA1 + cyl)
+            Misfire(cyl, r.firstOrNull { it.tid == 0x0C }?.value, r.firstOrNull { it.tid == 0x0B }?.value)
+        }
+        return out.takeIf { l -> l.any { it.recent != null || it.average != null } }
     }
 
     suspend fun read(pid: Pid): Double? {
-        if (pid in unsupported) return null
+        if (!usable(pid)) return null
         val raw = t.send(pid.command)
         val data = ObdParser.pidData(raw, 1, pid.code)
         if (data == null || data.size < pid.minBytes) {

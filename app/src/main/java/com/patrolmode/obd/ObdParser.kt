@@ -124,6 +124,81 @@ object ObdParser {
         }
         return out
     }
+
+    /**
+     * Splits a reply into messages: an ISO-TP multi-frame reply ("00E", "0: ..", "1: ..")
+     * becomes one byte list; every other line is its own single-frame message (one per ECU).
+     */
+    fun messages(raw: String): List<List<Int>> {
+        val out = mutableListOf<List<Int>>()
+        var frames: MutableList<Pair<Int, List<Int>>>? = null
+        fun flush() { frames?.let { f -> out += f.sortedBy { it.first }.flatMap { it.second } }; frames = null }
+        for (line in lines(raw)) {
+            when {
+                lengthLine.matches(line) -> { flush(); frames = mutableListOf() }
+                frameIndex.containsMatchIn(line) -> {
+                    val f = frames ?: mutableListOf<Pair<Int, List<Int>>>().also { frames = it }
+                    f += line[0].digitToInt(16) to hexBytes(line.replace(frameIndex, ""))
+                }
+                else -> { flush(); hexBytes(line).takeIf { it.isNotEmpty() }?.let { out += it } }
+            }
+        }
+        flush()
+        return out
+    }
+
+    /**
+     * Reply to a multi-PID request like "01 0C 0D 05" (CAN allows up to 6 PIDs at once):
+     * "41 0C 1A F8 0D 32 05 7B". [lengths] gives the data length of each requested PID.
+     * The first ECU that answers a PID wins.
+     */
+    fun multiPid(raw: String, lengths: Map<Int, Int>): Map<Int, List<Int>> {
+        val out = mutableMapOf<Int, List<Int>>()
+        for (m in messages(raw)) {
+            var i = m.indexOf(0x41)
+            if (i < 0) continue
+            i++
+            while (i < m.size) {
+                val pid = m[i]
+                val n = lengths[pid] ?: break
+                if (i + 1 + n > m.size) break
+                if (pid !in out) out[pid] = m.subList(i + 1, i + 1 + n)
+                i += 1 + n
+            }
+        }
+        return out
+    }
+
+    /** Mode 01 support bitmaps (PIDs 00, 20, 40 …): which PIDs the car answers. */
+    fun supportedPids(base: Int, data: List<Int>): Set<Int> {
+        val out = mutableSetOf<Int>()
+        data.take(4).forEachIndexed { byte, v ->
+            for (bit in 0..7) if ((v shr (7 - bit)) and 1 == 1) out += base + byte * 8 + bit + 1
+        }
+        return out
+    }
+
+    /** Mode 02 freeze-frame reply "42 PID 00 A B": data bytes after the frame number. */
+    fun freezeData(raw: String, pid: Int): List<Int>? = pidData(raw, 2, pid)?.drop(1)?.takeIf { it.isNotEmpty() }
+
+    /**
+     * Mode 06 (CAN) on-board test results for one monitor ID, e.g. 0xA2 = misfire cylinder 1.
+     * Each record: MID, TID, unit, value(2), min(2), max(2).
+     */
+    fun mode06(raw: String, mid: Int): List<TestResult> {
+        val out = mutableListOf<TestResult>()
+        for (m in messages(raw)) {
+            var i = m.indexOf(0x46)
+            if (i < 0) continue
+            i++
+            while (i + 9 <= m.size) {
+                if (m[i] == mid) out += TestResult(m[i + 1], m[i + 2],
+                    m[i + 3] * 256 + m[i + 4], m[i + 5] * 256 + m[i + 6], m[i + 7] * 256 + m[i + 8])
+                i += 9
+            }
+        }
+        return out
+    }
 }
 
 data class Monitor(val kind: Kind, val complete: Boolean) {
@@ -141,3 +216,11 @@ data class Monitor(val kind: Kind, val complete: Boolean) {
         EGR("EGR / VVT", "EGR / VVT"),
     }
 }
+
+data class TestResult(val tid: Int, val unit: Int, val value: Int, val min: Int, val max: Int)
+
+/** Misfire counts for one cylinder: [recent] = this/last drive, [average] = average over the last 10 drives. */
+data class Misfire(val cylinder: Int, val recent: Int?, val average: Int?)
+
+/** What the car was doing at the moment a fault code was stored (mode 02). */
+data class FreezeFrame(val code: String, val data: CarData)

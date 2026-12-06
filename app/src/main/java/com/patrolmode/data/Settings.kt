@@ -127,6 +127,20 @@ class Settings(context: Context) {
             .putInt("atfByte", v.byteIndex).putFloat("atfScale", v.scale.toFloat())
             .putFloat("atfOffset", v.offset.toFloat()).apply()
 
+    /** Best performance results (0 = none yet). */
+    var bestT100: Float
+        get() = p.getFloat("best100", 0f)
+        set(v) = p.edit().putFloat("best100", v).apply()
+    var bestQuarter: Float
+        get() = p.getFloat("bestQ", 0f)
+        set(v) = p.edit().putFloat("bestQ", v).apply()
+    var bestQuarterSpeed: Float
+        get() = p.getFloat("bestQS", 0f)
+        set(v) = p.edit().putFloat("bestQS", v).apply()
+    var bestWheelHp: Float
+        get() = p.getFloat("bestHp", 0f)
+        set(v) = p.edit().putFloat("bestHp", v).apply()
+
     fun savedTrips(): List<SavedTrip> = runCatching {
         val a = org.json.JSONArray(p.getString("trips", "[]"))
         (0 until a.length()).map { i ->
