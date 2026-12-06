@@ -1,0 +1,128 @@
+package com.patrolmode.obd
+
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.random.Random
+
+data class FaultCodes(
+    val stored: List<String> = emptyList(),
+    val pending: List<String> = emptyList(),
+    val permanent: List<String> = emptyList(),
+) {
+    val all: List<String> get() = (stored + pending + permanent).distinct()
+}
+
+/**
+ * Manufacturer-specific request for transmission (ATF) temperature.
+ * Nissan does not publish these, so they are user-configurable and found by testing on the car.
+ * value = reply byte at [byteIndex] * [scale] + [offset]
+ */
+data class CustomPid(
+    val header: String = "7E1",
+    val command: String = "",
+    val byteIndex: Int = 0,
+    val scale: Double = 1.0,
+    val offset: Double = -40.0,
+) {
+    val enabled: Boolean get() = command.isNotBlank()
+}
+
+interface CarSource {
+    val label: String
+    suspend fun start()
+    suspend fun poll(): CarData
+    suspend fun faults(): FaultCodes
+    suspend fun clearFaults(): Boolean
+    suspend fun vin(): String?
+    fun stop()
+}
+
+class RealCarSource(
+    private val elm: Elm327,
+    private val atfPid: CustomPid,
+) : CarSource {
+    override val label = "OBD"
+    private var tick = 0
+
+    override suspend fun start() = elm.init()
+
+    override suspend fun poll(): CarData {
+        tick++
+        // Fast values every poll; slow values every 5th poll to keep the refresh rate high.
+        val slow = tick % 5 == 1
+        return CarData(
+            rpm = elm.read(Pid.RPM),
+            speed = elm.read(Pid.SPEED),
+            coolant = elm.read(Pid.COOLANT_TEMP),
+            load = elm.read(Pid.ENGINE_LOAD),
+            throttle = elm.read(Pid.THROTTLE),
+            maf = elm.read(Pid.MAF),
+            intake = if (slow) elm.read(Pid.INTAKE_TEMP) else null,
+            oil = if (slow) elm.read(Pid.OIL_TEMP) else null,
+            map = if (slow) elm.read(Pid.MAP) else null,
+            timing = if (slow) elm.read(Pid.TIMING) else null,
+            fuelLevel = if (slow) elm.read(Pid.FUEL_LEVEL) else null,
+            voltage = if (slow) elm.read(Pid.MODULE_VOLTAGE) else null,
+            ambient = if (slow) elm.read(Pid.AMBIENT_TEMP) else null,
+            stftB1 = if (slow) elm.read(Pid.STFT_B1) else null,
+            ltftB1 = if (slow) elm.read(Pid.LTFT_B1) else null,
+            stftB2 = if (slow) elm.read(Pid.STFT_B2) else null,
+            ltftB2 = if (slow) elm.read(Pid.LTFT_B2) else null,
+            atf = if (slow && atfPid.enabled) readAtf() else null,
+            milOn = if (slow) elm.milOn() else null,
+        )
+    }
+
+    private suspend fun readAtf(): Double? = try {
+        val raw = elm.raw(atfPid.header, atfPid.command)
+        val bytes = ObdParser.lines(raw).flatMap { ObdParser.hexBytes(it.replace(Regex("^[0-9A-F]:"), "")) }
+        bytes.getOrNull(atfPid.byteIndex)?.let { it * atfPid.scale + atfPid.offset }
+    } catch (e: Exception) { null }
+
+    override suspend fun faults() = FaultCodes(
+        stored = elm.storedDtcs(),
+        pending = elm.pendingDtcs(),
+        permanent = runCatching { elm.permanentDtcs() }.getOrDefault(emptyList()),
+    )
+
+    override suspend fun clearFaults() = elm.clearDtcs()
+    override suspend fun vin() = elm.vin()
+    override fun stop() = elm.close()
+}
+
+/** Simulated Patrol so the app can be tried before the adapter arrives. */
+class DemoCarSource : CarSource {
+    override val label = "DEMO"
+    private var t = 0.0
+    private var coolant = 70.0
+    private var atf = 55.0
+    private var cleared = false
+
+    override suspend fun start() {}
+
+    override suspend fun poll(): CarData {
+        t += 1
+        val speed = max(0.0, 70 + 50 * sin(t / 25))
+        val rpm = 750 + speed * 22 + Random.nextDouble(-40.0, 40.0)
+        coolant = min(92.0, coolant + 0.4)
+        atf = min(88.0, atf + 0.25)
+        val maf = 4 + rpm / 120
+        return CarData(
+            rpm = rpm, speed = speed, coolant = coolant + Random.nextDouble(-0.5, 0.5),
+            intake = 47.0, oil = coolant + 6, atf = atf,
+            load = 22 + speed / 4, throttle = 14 + speed / 6, maf = maf, map = 40.0, timing = 14.0,
+            fuelLevel = 63.0, voltage = 14.1 + Random.nextDouble(-0.1, 0.1), ambient = 41.0,
+            stftB1 = Random.nextDouble(-3.0, 3.0), ltftB1 = 2.3,
+            stftB2 = Random.nextDouble(-3.0, 3.0), ltftB2 = 9.4,
+            milOn = !cleared,
+        )
+    }
+
+    override suspend fun faults() =
+        if (cleared) FaultCodes() else FaultCodes(stored = listOf("P0174"), pending = listOf("P0303"))
+
+    override suspend fun clearFaults(): Boolean { cleared = true; return true }
+    override suspend fun vin() = "DEMO0000000000000"
+    override fun stop() {}
+}
