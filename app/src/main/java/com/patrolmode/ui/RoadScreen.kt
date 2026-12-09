@@ -54,8 +54,15 @@ fun RoadScreen(vm: CarViewModel, requestLocation: (() -> Unit) -> Unit) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        if (homeModeEnabled(ctx)) OutlinedButton(onClick = { openPhoneHome(ctx) }, modifier = Modifier.fillMaxWidth()) {
+            Text(tr("📱 Phone apps (normal home screen)", "📱 تطبيقات التيلفون (الشاشة العادية)"))
+        }
         PrayerCard(vm)
         MapsCard(vm)
+        ParkingCard(vm)
+        NearbyCard()
+        CamerasCard(vm)
         MusicCard()
     }
 }

@@ -66,6 +66,16 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`
 - Misfire counters per cylinder (mode 06, MIDs A2–A9): bars for all 8 cylinders on the main page.
 - New "الأداء" (Performance) page: 0–100 km/h and 1/4-mile timer with best times, estimated engine and wheel horsepower, live graphs (last hour), and CSV export to share with a workshop.
 
+## Extras (v0.10.0)
+- Day/night colour themes, switching by themselves at sunrise and maghrib (or fixed), several colour choices.
+- Where is my car: saved automatically when the car is switched off (adapter disconnects), arrow + walk with Google Maps.
+- Reminders by date: registration (mulkiya), insurance, tyres, battery, plus your own; notifications and health panel.
+- Nearby: petrol, tyres, Nissan service, car wash, hospital, café, supermarket, mosque (Google Maps search).
+- GPS speed and speed-limit alert when the adapter is not connected.
+- Speed cameras you add yourself, with voice alert before each one (only cameras ahead of you).
+- Optional home-screen mode for a spare phone or tablet in the car.
+- Your Patrol's photo on the main page (kept on the phone only).
+
 ## To do when the OBDLink MX+ arrives (group B)
 1. Run the Lab scans (gearbox + tyres), cold and warm; set the ATF CustomPid and TireConfig from the log.
 2. Check whether the free OBDLink app enhanced add-on covers the 2014 Patrol; use it to confirm the gearbox temperature and tyre values.

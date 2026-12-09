@@ -29,6 +29,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -106,9 +107,23 @@ class MainActivity : ComponentActivity() {
 
         // Reconnect to the saved adapter automatically when the app opens.
         if (savedInstanceState == null && vm.settings.adapterAddress != null) withBluetooth { vm.autoConnect() }
+        // GPS speed, speed cameras and parking need location; start it if already allowed (no prompt here).
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) vm.startLocation()
 
         setContent {
             val arabic by vm.arabic.collectAsState()
+            val daylight by vm.daylight.collectAsState()
+            val tick by vm.themeTick.collectAsState()
+            val theme = remember(daylight, tick) { vm.currentTheme() }
+            remember(theme) { com.patrolmode.ui.Palette.apply(theme); theme }
+            androidx.compose.runtime.SideEffect {
+                window.statusBarColor = theme.bg.toInt()
+                window.navigationBarColor = theme.card.toInt()
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = theme.light
+                    isAppearanceLightNavigationBars = theme.light
+                }
+            }
             CompositionLocalProvider(
                 LocalArabic provides arabic,
                 LocalLayoutDirection provides if (arabic) LayoutDirection.Rtl else LayoutDirection.Ltr,

@@ -84,6 +84,7 @@ object Health {
         services: List<ServiceItem>,
         odometer: Int,
         tyreBar: Boolean,
+        reminders: List<DateReminder> = emptyList(),
     ): HealthReport {
         // Severity of each code: confirmed/permanent use the library; pending is "not confirmed yet" so at most yellow.
         val codeSev = mutableMapOf<String, Severity>()
@@ -123,6 +124,14 @@ object Health {
                     sev = Severity.WATCH
                     en = "Due now: " + due.joinToString { it.en }
                     ar = "موعدها الحين: " + due.joinToString("، ") { it.ar }
+                }
+                // Registration, insurance etc. within 14 days or overdue.
+                val soon = reminders.filter { (it.daysLeft() ?: Int.MAX_VALUE) <= 14 }.sortedBy { it.daysLeft() }
+                if (soon.isNotEmpty() && sev == Severity.OK) {
+                    sev = Severity.WATCH
+                    val r = soon.first(); val d = r.daysLeft()!!
+                    en = r.en + if (d < 0) ": overdue ${-d} days" else ": in $d days"
+                    ar = r.ar + if (d < 0) ": متأخر ${-d} يوم" else ": باقي $d يوم"
                 }
             }
             if (sys == CarSystem.EMISSIONS && sev == Severity.OK && monitors != null) {
