@@ -291,6 +291,183 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearStartPoint() { placesStore.startPoint = null; _startPoint.value = null }
 
+    /* ---------- Theme: day colours between sunrise and maghrib (from the prayer times) ---------- */
+
+    private val _daylight = MutableStateFlow(isDaylight())
+    val daylight: StateFlow<Boolean> = _daylight.asStateFlow()
+    private val _themeTick = MutableStateFlow(0)
+    val themeTick: StateFlow<Int> = _themeTick.asStateFlow()
+
+    private fun isDaylight(): Boolean {
+        val now = java.util.Date()
+        val c = coords()
+        if (c == null) { val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY); return h in 6..17 }
+        val t = com.patrolmode.data.Prayer.forDay(c.first, c.second).times.toMap()
+        val rise = t[com.patrolmode.data.PrayerName.SUNRISE] ?: return true
+        val set = t[com.patrolmode.data.PrayerName.MAGHRIB] ?: return true
+        return now.after(rise) && now.before(set)
+    }
+
+    /** The theme to show right now. */
+    fun currentTheme(): com.patrolmode.ui.AppTheme {
+        val dark = runCatching { com.patrolmode.ui.AppTheme.valueOf(settings.darkTheme) }.getOrDefault(com.patrolmode.ui.AppTheme.GOLD)
+        val light = runCatching { com.patrolmode.ui.AppTheme.valueOf(settings.lightTheme) }.getOrDefault(com.patrolmode.ui.AppTheme.SAND)
+        return when (settings.themeMode) {
+            "dark" -> dark
+            "light" -> light
+            else -> if (_daylight.value) light else dark
+        }
+    }
+
+    fun themeChanged() { _themeTick.value++ }
+
+    /* ---------- Parking, date reminders, speed cameras, GPS speed, car photo ---------- */
+
+    private val extras = com.patrolmode.data.ExtrasStore(app)
+
+    private val _parking = MutableStateFlow(extras.parking)
+    val parking: StateFlow<com.patrolmode.data.ParkSpot?> = _parking.asStateFlow()
+
+    /** Saves where the car is. Auto = called when the car is switched off. */
+    fun saveParking(auto: Boolean): Boolean {
+        if (auto && demo) return false
+        val l = locationTracker.location.value
+        val fresh = l != null && System.currentTimeMillis() - l.time < 3 * 60_000
+        val (lat, lon) = if (fresh) l!!.latitude to l.longitude else if (auto) return false else coords() ?: return false
+        val prev = _parking.value
+        // Ignore repeats within a few minutes (adapter reconnecting).
+        if (auto && prev != null && prev.auto && System.currentTimeMillis() - prev.time < 5 * 60_000) return false
+        val spot = com.patrolmode.data.ParkSpot(lat, lon, System.currentTimeMillis(), auto)
+        _parking.value = spot; extras.parking = spot
+        return true
+    }
+
+    fun clearParking() { _parking.value = null; extras.parking = null }
+
+    private val _reminders = MutableStateFlow(extras.reminders())
+    val reminders: StateFlow<List<com.patrolmode.data.DateReminder>> = _reminders.asStateFlow()
+
+    fun setReminderDate(r: com.patrolmode.data.DateReminder, date: Long) {
+        val l = _reminders.value.map { if (it.id == r.id) it.copy(date = date) else it }
+        _reminders.value = l; extras.saveReminders(l); _health.value = computeHealth()
+    }
+
+    fun addReminder(title: String, date: Long) {
+        val r = com.patrolmode.data.DateReminder("c" + System.currentTimeMillis(), title, title, date, custom = true)
+        val l = _reminders.value + r
+        _reminders.value = l; extras.saveReminders(l); _health.value = computeHealth()
+    }
+
+    fun deleteReminder(r: com.patrolmode.data.DateReminder) {
+        val l = _reminders.value - r
+        _reminders.value = l; extras.saveReminders(l); _health.value = computeHealth()
+    }
+
+    /** Spoken + notification once a day for reminders that are close or overdue. */
+    private fun checkReminders() {
+        val today = System.currentTimeMillis() / 86_400_000L
+        val ar = _arabic.value
+        _reminders.value.forEach { r ->
+            val left = r.daysLeft() ?: return@forEach
+            if (left > com.patrolmode.data.DateReminder.WARN_DAYS || extras.lastNotified(r.id) == today) return@forEach
+            if (left in 1..com.patrolmode.data.DateReminder.WARN_DAYS && left !in setOf(30, 14, 7, 3, 1)) return@forEach
+            extras.setNotified(r.id, today)
+            val msg = when {
+                left < 0 -> if (ar) "${r.ar}: متأخر ${-left} يوم" else "${r.en}: overdue by ${-left} days"
+                left == 0 -> if (ar) "${r.ar}: اليوم" else "${r.en}: today"
+                else -> if (ar) "${r.ar}: باقي $left يوم" else "${r.en}: in $left days"
+            }
+            DriveService.alert(getApplication(), if (ar) "🗓️ تذكير السيارة" else "🗓️ Car reminder", msg)
+        }
+    }
+
+    init {
+        viewModelScope.launch { while (isActive) { checkReminders(); delay(6 * 3600_000L) } }
+    }
+
+    private val _cameras = MutableStateFlow(extras.cameras())
+    val cameras: StateFlow<List<com.patrolmode.data.SpeedCamera>> = _cameras.asStateFlow()
+    var cameraAlerts: Boolean
+        get() = extras.cameraAlerts
+        set(v) { extras.cameraAlerts = v }
+    var cameraDistance: Int
+        get() = extras.cameraDistance
+        set(v) { extras.cameraDistance = v }
+
+    fun addCameraHere(limit: Int): Boolean {
+        val l = locationTracker.location.value ?: return false
+        val list = _cameras.value + com.patrolmode.data.SpeedCamera(l.latitude, l.longitude, limit)
+        _cameras.value = list; extras.saveCameras(list)
+        return true
+    }
+
+    fun deleteCamera(c: com.patrolmode.data.SpeedCamera) {
+        val list = _cameras.value - c
+        _cameras.value = list; extras.saveCameras(list)
+    }
+
+    /** Speed from the phone's GPS (km/h), used when the OBD adapter is not connected. */
+    private val _gpsSpeed = MutableStateFlow<Double?>(null)
+    val gpsSpeed: StateFlow<Double?> = _gpsSpeed.asStateFlow()
+
+    private val cameraSpoken = mutableMapOf<com.patrolmode.data.SpeedCamera, Long>()
+    private var lastGpsSpeedAlert = 0L
+
+    init {
+        viewModelScope.launch {
+            locationTracker.location.collect { l ->
+                if (l == null) return@collect
+                val now = System.currentTimeMillis()
+                _gpsSpeed.value = if (l.hasSpeed() && now - l.time < 10_000) l.speed * 3.6 else null
+                val obdOn = _conn.value is Conn.On
+                val speed = (if (obdOn) _data.value?.speed else null) ?: _gpsSpeed.value
+                val ar = _arabic.value
+                // Speed limit alert from GPS when the car is not connected (OBD does it otherwise).
+                if (!obdOn && speed != null && settings.speedLimit > 0 && speed > settings.speedLimit && now - lastGpsSpeedAlert > 120_000) {
+                    lastGpsSpeedAlert = now
+                    speak(if (ar) "سرعتك ${speed.toInt()}، فوق الحد ${settings.speedLimit}" else "Speed ${speed.toInt()}, over your limit of ${settings.speedLimit}")
+                }
+                // Speed cameras the owner added.
+                if (extras.cameraAlerts && (speed ?: 0.0) > 20) {
+                    val heading = if (l.hasBearing() && l.speed > 3) l.bearing.toDouble() else null
+                    com.patrolmode.data.CameraAlert.ahead(_cameras.value, l.latitude, l.longitude, heading, extras.cameraDistance)?.let { (cam, d) ->
+                        if (now - (cameraSpoken[cam] ?: 0) > 180_000) {
+                            cameraSpoken[cam] = now
+                            val over = (speed ?: 0.0) > cam.limit
+                            val m = (d / 50).toInt() * 50
+                            speak(if (ar) "كاميرا بعد $m متر، السرعة ${cam.limit}" + (if (over) ". خفّف" else "")
+                                else "Camera in $m metres, limit ${cam.limit}" + (if (over) ". Slow down" else ""))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private val photoFile get() = java.io.File(getApplication<android.app.Application>().filesDir, "car.jpg")
+    private val _carPhoto = MutableStateFlow(loadPhoto())
+    val carPhoto: StateFlow<android.graphics.Bitmap?> = _carPhoto.asStateFlow()
+
+    private fun loadPhoto(): android.graphics.Bitmap? = runCatching {
+        if (photoFile.exists()) android.graphics.BitmapFactory.decodeFile(photoFile.path) else null
+    }.getOrNull()
+
+    /** Saves a picked photo, scaled down, on the phone only. */
+    fun setCarPhoto(ctx: android.content.Context, uri: android.net.Uri): Boolean = runCatching {
+        val src = ctx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } ?: return false
+        val scale = minOf(1f, 1280f / maxOf(src.width, src.height))
+        val bmp = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(src, (src.width * scale).toInt(), (src.height * scale).toInt(), true) else src
+        photoFile.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) }
+        _carPhoto.value = bmp
+        true
+    }.getOrDefault(false)
+
+    fun removeCarPhoto() { photoFile.delete(); _carPhoto.value = null }
+
+    init {
+        viewModelScope.launch { while (isActive) { _daylight.value = isDaylight(); delay(60_000) } }
+    }
+
     /* ---------- Desert navigator: trail, retrace, imported route (all offline) ---------- */
 
     private val trailStore = com.patrolmode.data.TrailStore(app)
@@ -561,6 +738,8 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 s.stop()
                 _scanStep.value = null
+                // Adapter dropped after a real connection = car switched off: remember where it is parked.
+                if (s is RealCarSource && _conn.value is Conn.On) saveParking(auto = true)
                 if (s is RealCarSource && settings.autoWatch) {
                     scheduleReconnect(s) // shows "waiting for the car" and keeps the service alive
                 } else {
@@ -606,6 +785,7 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun computeHealth() = com.patrolmode.data.Health.evaluate(
         _data.value, _faults.value, _monitors.value, _alerts.value, _services.value, _odometer.value, settings.tireUnitBar,
+        _reminders.value,
     )
 
     /**

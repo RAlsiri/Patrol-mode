@@ -253,7 +253,7 @@ private fun NavChip(text: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun NavArrow(angle: Float) {
+internal fun NavArrow(angle: Float) {
     Canvas(Modifier.fillMaxWidth(0.45f).aspectRatio(1f).rotate(angle)) {
         val w = size.width; val h = size.height
         val path = Path().apply {

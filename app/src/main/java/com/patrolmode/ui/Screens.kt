@@ -117,7 +117,7 @@ fun AlertBanner(vm: CarViewModel) {
         ) {
             Text(if (a.severity == Severity.STOP) "⛔" else "⚠️", fontSize = 20.sp)
             Spacer(Modifier.width(8.dp))
-            Text(if (ar) a.ar else a.en, color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text(if (ar) a.ar else a.en, color = if (Palette.light) Color.White else Color.Black, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }
     }
 }
@@ -128,10 +128,15 @@ fun AlertBanner(vm: CarViewModel) {
 fun DashboardScreen(vm: CarViewModel, openFaults: () -> Unit = {}) {
     val d by vm.data.collectAsState()
     val faults by vm.faults.collectAsState()
+    val conn by vm.conn.collectAsState()
+    val gpsSpeed by vm.gpsSpeed.collectAsState()
+    // Car connected: speed from the car. Otherwise: speed from the phone's GPS.
+    val speed = if (conn is Conn.On) d?.speed else gpsSpeed
     Page {
+        CarPhotoHeader(vm)
         HealthCard(vm, openFaults)
         Grid2(
-            { ArcGauge(tr("Speed", "السرعة"), d?.speed, tr("km/h", "كم/س"), 0.0, 220.0, it, warn = vm.settings.speedLimit.toDouble()) },
+            { ArcGauge(if (conn is Conn.On || speed == null) tr("Speed", "السرعة") else tr("Speed (GPS)", "السرعة (GPS)"), speed, tr("km/h", "كم/س"), 0.0, 220.0, it, warn = vm.settings.speedLimit.toDouble()) },
             { ArcGauge(tr("RPM", "الدوران"), d?.rpm, "rpm", 0.0, 6500.0, it, warn = 5500.0, danger = 6200.0) },
         )
         Grid2(
@@ -541,6 +546,7 @@ fun TripScreen(vm: CarViewModel) {
         }
         Text(tr("Intervals are suggested for hot, dusty use. Check your Nissan service booklet.",
             "المدد مقترحة للحر والغبار. راجع كتيّب صيانة نيسان."), color = Palette.dim, fontSize = 12.sp)
+        DateRemindersCard(vm)
     }
 }
 
@@ -594,6 +600,8 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
             Text(tr("Prayer time voice reminder", "تنبيه صوتي لوقت الصلاة"), color = Palette.text, modifier = Modifier.weight(1f), fontSize = 16.sp)
             Switch(checked = prayer, onCheckedChange = { prayer = it; s.prayerAlerts = it })
         }
+        ThemeSettings(vm)
+        HomeAndPhotoSettings(vm)
 
         SectionTitle(tr("OBD adapter", "قطعة OBD"))
         Text(adapterName ?: tr("None chosen", "لم يتم الاختيار"), color = Palette.text)
@@ -656,7 +664,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save (reconnect to apply)", "حفظ (أعد الاتصال للتطبيق)")) }
 
         Spacer(Modifier.height(20.dp))
-        Text("Patrol Mode 0.9.0", color = Palette.dim, fontSize = 12.sp)
+        Text("Patrol Mode 0.10.0", color = Palette.dim, fontSize = 12.sp)
     }
 
     if (showPicker) {
