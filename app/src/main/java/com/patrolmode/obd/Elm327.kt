@@ -151,9 +151,20 @@ class Elm327(private val t: ObdTransport, private val log: (String) -> Unit = {}
      * Raw request for manufacturer-specific data (e.g. Nissan transmission temperature).
      * [header] sets the CAN request ID (e.g. "7E1" for the transmission module).
      */
-    suspend fun raw(header: String, command: String): String {
+    suspend fun raw(header: String, command: String, session: String? = null): String {
         t.send("ATSH$header")
-        return try { t.send(command, 4000) } finally { t.send("ATSH7DF") }
+        // Long replies come in pieces; the adapter must ask this computer for the rest ("flow control").
+        // For non-engine addresses it does not know where to send that, so tell it.
+        t.send("ATFCSH$header")
+        t.send("ATFCSD300000")
+        t.send("ATFCSM1")
+        return try {
+            val pre = session?.let { "[$it → " + ObdParser.lines(t.send(it, 3000)).joinToString(" ") + "] " } ?: ""
+            pre + ObdParser.lines(t.send(command, 5000)).joinToString(" | ")
+        } finally {
+            t.send("ATFCSM0")
+            t.send("ATSH7DF")
+        }
     }
 
     fun close() = t.close()

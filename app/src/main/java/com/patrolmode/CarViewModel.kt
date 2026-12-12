@@ -997,16 +997,13 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
     fun labScanTransmission() {
         val s = source?.takeIf { _conn.value is Conn.On } ?: return log(if (_arabic.value) "✗ مب متصل بالسيارة. اتصل أول." else "✗ Not connected to the car. Connect first.")
         viewModelScope.launch {
-            log("=== Scan TCM  ${java.util.Date()}  coolant=${_data.value?.coolant?.toInt()}°C ===")
-            val candidates = listOf(
-                "7E1" to "0105", "7E1" to "2101", "7E1" to "2102", "7E1" to "2103", "7E1" to "2104",
-                "7E1" to "2105", "7E1" to "2110", "7E1" to "2111", "7E1" to "2112", "7E1" to "2120",
-                "7E1" to "221101", "7E1" to "221103", "7E1" to "221110", "7E1" to "22111A",
-                "7E1" to "221E1C", "7E1" to "221940",
-            )
-            for ((h, c) in candidates) {
-                val r = adapterLock.withLock { s.raw(h, c) } ?: run { log("Demo mode: connect the real adapter"); return@launch }
-                log("$h $c → ${r.replace("\r", " ").trim()}")
+            log("=== Scan TCM v2  ${java.util.Date()}  coolant=${_data.value?.coolant?.toInt()}°C ===")
+            // Nissan gearbox computers often answer only after a diagnostic session is opened (10C0 / 1081 / 1003).
+            for (session in listOf<String?>(null, "10C0", "1081", "1003")) {
+                for (c in listOf("2101", "2102", "2103", "2104", "2110", "2120", "221101", "221940")) {
+                    val r = adapterLock.withLock { s.raw("7E1", c, session) } ?: run { log("Demo mode: connect the real adapter"); return@launch }
+                    if (session == null || !r.endsWith("NO DATA")) log("7E1 ${session ?: "-"} $c → $r")
+                }
             }
             log("=== done ===")
         }
@@ -1016,13 +1013,13 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
     fun labScanTires() {
         val s = source?.takeIf { _conn.value is Conn.On } ?: return log(if (_arabic.value) "✗ مب متصل بالسيارة. اتصل أول." else "✗ Not connected to the car. Connect first.")
         viewModelScope.launch {
-            log("=== Scan TPMS  ${java.util.Date()} ===")
-            for (h in listOf("765", "745", "74D", "743", "742", "797")) for (c in listOf("2101", "2102", "2103", "2104", "2130", "221901")) {
+            log("=== Scan TPMS v2  ${java.util.Date()} ===")
+            val cmds = listOf("2101", "2102", "2103", "2104", "2105", "2106", "2110", "2120", "2130", "2131", "2132", "2133", "2134", "221901")
+            for (h in listOf("745", "74D", "743", "742", "797")) for (c in cmds) {
                 val r = adapterLock.withLock { s.raw(h, c) } ?: run { log("Demo mode: connect the real adapter"); return@launch }
-                val clean = r.replace("\r", " ").trim()
-                if (!clean.contains("NO DATA") && !clean.startsWith("ERROR")) log("$h $c → $clean")
+                if (!r.contains("NO DATA") && !r.startsWith("ERROR") && !r.startsWith("7F")) log("$h $c → $r")
             }
-            log("=== done (only replies shown) ===")
+            log("=== done (only real replies shown) ===")
         }
     }
 

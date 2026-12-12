@@ -53,7 +53,7 @@ interface CarSource {
     /** Odometer in km if the car reports it over OBD, else null. */
     suspend fun odometer(): Double?
     /** Raw request to one module, for finding manufacturer data. Null when not supported (demo). */
-    suspend fun raw(header: String, command: String): String?
+    suspend fun raw(header: String, command: String, session: String? = null): String?
     suspend fun vin(): String?
     /** Readings stored with the fault code (mode 02). */
     suspend fun freezeFrame(): FreezeFrame?
@@ -95,13 +95,15 @@ class RealCarSource(
 
     private suspend fun readTires(): List<Double?>? = try {
         val raw = elm.raw(tirePid.header, tirePid.command)
-        val bytes = ObdParser.lines(raw).flatMap { ObdParser.hexBytes(it.replace(Regex("^[0-9A-F]:"), "")) }
+        // Whole reply, with multi-frame pieces joined in order (length line skipped).
+        val bytes = ObdParser.messages(raw.replace("|", "\r")).firstOrNull().orEmpty()
         tirePid.bytes.map { i -> bytes.getOrNull(i)?.let { it * tirePid.scale + tirePid.offset } }
     } catch (e: Exception) { null }
 
     private suspend fun readAtf(): Double? = try {
         val raw = elm.raw(atfPid.header, atfPid.command)
-        val bytes = ObdParser.lines(raw).flatMap { ObdParser.hexBytes(it.replace(Regex("^[0-9A-F]:"), "")) }
+        // Whole reply, with multi-frame pieces joined in order (length line skipped).
+        val bytes = ObdParser.messages(raw.replace("|", "\r")).firstOrNull().orEmpty()
         bytes.getOrNull(atfPid.byteIndex)?.let { it * atfPid.scale + atfPid.offset }
     } catch (e: Exception) { null }
 
@@ -114,8 +116,8 @@ class RealCarSource(
     override suspend fun clearFaults() = elm.clearDtcs()
     override suspend fun readiness() = runCatching { elm.readiness() }.getOrNull()
     override suspend fun odometer() = runCatching { elm.read(Pid.ODOMETER) }.getOrNull()
-    override suspend fun raw(header: String, command: String): String? =
-        runCatching { elm.raw(header, command) }.getOrElse { "ERROR: ${it.message}" }
+    override suspend fun raw(header: String, command: String, session: String?): String? =
+        runCatching { elm.raw(header, command, session) }.getOrElse { "ERROR: ${it.message}" }
     override suspend fun vin() = elm.vin()
     override suspend fun freezeFrame() = runCatching { elm.freezeFrame() }.getOrNull()
     override suspend fun misfires() = runCatching { elm.misfires() }.getOrNull()
@@ -175,6 +177,6 @@ class DemoCarSource : CarSource {
         if (cleared) Misfire(c, 0, 0) else Misfire(c, if (c == 3) 46 else listOf(0, 0, 1, 0, 0, 2, 0, 0)[c - 1], if (c == 3) 31 else 0)
     }
     override suspend fun odometer(): Double? = null
-    override suspend fun raw(header: String, command: String): String? = null
+    override suspend fun raw(header: String, command: String, session: String?): String? = null
     override fun stop() {}
 }
