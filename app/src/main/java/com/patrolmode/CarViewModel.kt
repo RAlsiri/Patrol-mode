@@ -1028,7 +1028,7 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
         val s = (source as? RealCarSource)?.takeIf { _conn.value is Conn.On }
             ?: return log(if (_arabic.value) "✗ مب متصل بالسيارة. اتصل أول." else "✗ Not connected to the car. Connect first.")
         viewModelScope.launch {
-            log("=== Scan ECM  ${java.util.Date()} ===")
+            log("=== Scan ECM v2  ${java.util.Date()}  rpm=${_data.value?.rpm?.toInt()} ===")
             // Standard things that may still work: faults, check-engine status, VIN.
             for (c in listOf("0101", "03", "07", "0A", "0902", "0900")) {
                 val r = adapterLock.withLock { s.raw("7DF", c) } ?: return@launch
@@ -1040,17 +1040,35 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
                     val r = adapterLock.withLock { s.raw("7E0", "3E00", session) } ?: return@launch
                     log("7E0 session $session → $r")
                 }
-                var found = 0
                 val cmds = (0x01..0xFF).map { "21%02X".format(it) } +
                     (0x1100..0x13FF).map { "22%04X".format(it) } + listOf("22F190", "22F187", "22F18C")
-                // In chunks, so normal polling can carry on between them.
-                cmds.chunked(64).forEachIndexed { k, chunk ->
-                    log("… ${k * 64}/${cmds.size}")
-                    adapterLock.withLock {
-                        s.rawMany("7E0", chunk) { c, r ->
-                            if (r.startsWith("61") || r.startsWith("62") || r.contains(": 61") || r.contains(": 62")) { log("7E0 $c → $r"); found++ }
+                var found = 0
+                // The engine computer accepted Nissan sessions C0 and 81: ask inside each one.
+                for (session in listOf("10C0", "1081")) {
+                    log("--- 7E0 in session $session ---")
+                    val refusals = sortedMapOf<String, Int>()
+                    var silent = 0
+                    // In chunks, so normal polling can carry on between them.
+                    cmds.chunked(64).forEachIndexed { k, chunk ->
+                        if (k % 4 == 0) log("… ${k * 64}/${cmds.size}")
+                        adapterLock.withLock {
+                            s.rawMany("7E0", chunk, session) { c, r ->
+                                when {
+                                    r.startsWith("61") || r.startsWith("62") || r.contains(": 61") || r.contains(": 62") || r.contains("0: 6") -> {
+                                        log("7E0 $c → $r"); found++
+                                    }
+                                    r.startsWith("7F") -> {
+                                        // Summarise refusals by service and reason (11 = not supported, 31 = no such data, 33 = locked…)
+                                        val key = r.take(8)
+                                        refusals[key] = (refusals[key] ?: 0) + 1
+                                        if (!r.startsWith("7F 21 31") && !r.startsWith("7F 22 31") && !r.startsWith("7F 21 12") && !r.startsWith("7F 22 12") && (refusals[key] ?: 0) <= 3) log("7E0 $c → $r")
+                                    }
+                                    else -> silent++
+                                }
+                            }
                         }
                     }
+                    log("refusals: " + refusals.entries.joinToString { "${it.key} ×${it.value}" } + "  no reply ×$silent")
                 }
                 log("=== done: $found replies, rpm=${_data.value?.rpm?.toInt()} ===")
             } finally {

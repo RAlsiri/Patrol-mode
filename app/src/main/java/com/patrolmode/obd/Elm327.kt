@@ -186,10 +186,15 @@ class Elm327(private val t: ObdTransport, private val log: (String) -> Unit = {}
      * [header] sets the CAN request ID (e.g. "7E1" for the transmission module).
      */
     /** Many requests to one computer with the header set once (fast lab scans). */
-    suspend fun rawMany(header: String, commands: List<String>, onReply: suspend (String, String) -> Unit) {
+    suspend fun rawMany(
+        header: String, commands: List<String>, session: String? = null,
+        onReply: suspend (String, String) -> Unit,
+    ) {
         t.send("ATSH$header"); t.send("ATFCSH$header"); t.send("ATFCSD300000"); t.send("ATFCSM1")
         try {
-            for (c in commands) {
+            for ((i, c) in commands.withIndex()) {
+                // Keep the Nissan diagnostic session open: it closes by itself after a few seconds of quiet.
+                if (session != null && i % 16 == 0) runCatching { t.send(session, 2000) }
                 val r = try { ObdParser.lines(t.send(c, 3000)).joinToString(" | ") } catch (e: IOException) {
                     if (e.message?.startsWith("Timeout") == true) "TIMEOUT" else throw e
                 }

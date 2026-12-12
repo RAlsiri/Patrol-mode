@@ -673,7 +673,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save (reconnect to apply)", "حفظ (أعد الاتصال للتطبيق)")) }
 
         Spacer(Modifier.height(20.dp))
-        Text("Patrol Mode 0.10.7", color = Palette.dim, fontSize = 12.sp)
+        Text("Patrol Mode 0.10.8", color = Palette.dim, fontSize = 12.sp)
     }
 
     if (showPicker) {

@@ -122,8 +122,8 @@ class RealCarSource(
     override suspend fun freezeFrame() = runCatching { elm.freezeFrame() }.getOrNull()
     val noStandardData get() = elm.noStandardData
     suspend fun fastTimeout(on: Boolean) = elm.fastTimeout(on)
-    suspend fun rawMany(header: String, commands: List<String>, onReply: suspend (String, String) -> Unit) =
-        elm.rawMany(header, commands, onReply)
+    suspend fun rawMany(header: String, commands: List<String>, session: String? = null, onReply: suspend (String, String) -> Unit) =
+        elm.rawMany(header, commands, session, onReply)
     override suspend fun misfires() = runCatching { elm.misfires() }.getOrNull()
     override fun stop() = elm.close()
 }
