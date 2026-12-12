@@ -26,7 +26,9 @@ class BluetoothTransport(private val address: String) : ObdTransport {
         val adapter = BluetoothAdapter.getDefaultAdapter() ?: throw IOException("NO_BT")
         if (!adapter.isEnabled) throw IOException("BT_OFF")
         val device = adapter.getRemoteDevice(address)
-        adapter.cancelDiscovery()
+        // Stopping a running device search speeds up connecting, but on Android 12+ it needs the
+        // "scan" permission, which this app does not ask for. It is optional, so never let it block the connection.
+        try { adapter.cancelDiscovery() } catch (_: SecurityException) {}
         // Try the normal way first, then the ways some adapters and phones need.
         val attempts = listOf<() -> BluetoothSocket>(
             { device.createRfcommSocketToServiceRecord(SPP_UUID) },

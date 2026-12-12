@@ -760,8 +760,10 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 s.stop()
                 _scanStep.value = null
-                _lastError.value = friendlyError(e)
-                log("✗ " + (e.message ?: e.javaClass.simpleName))
+                val err = friendlyError(e)
+                // Log each different error once, not on every retry.
+                if (err != _lastError.value) log("✗ " + (e.message ?: e.javaClass.simpleName))
+                _lastError.value = err
                 // Adapter dropped after a real connection = car switched off: remember where it is parked.
                 if (s is RealCarSource && _conn.value is Conn.On) saveParking(auto = true)
                 if (s is RealCarSource && settings.autoWatch) {
@@ -980,7 +982,7 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
     private fun log(line: String) { _labLog.value = (_labLog.value + line + "\n").takeLast(20_000) }
 
     fun labSend(header: String, command: String) {
-        val s = source ?: return log("Not connected")
+        val s = source?.takeIf { _conn.value is Conn.On } ?: return log(if (_arabic.value) "✗ مب متصل بالسيارة. اتصل أول." else "✗ Not connected to the car. Connect first.")
         viewModelScope.launch {
             val r = adapterLock.withLock { s.raw(header, command) } ?: "Demo mode: connect the real adapter"
             log("$header $command → ${r.replace("\r", " ").trim()}")
@@ -993,7 +995,7 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
      * comparing a cold run with a warm run.
      */
     fun labScanTransmission() {
-        val s = source ?: return log("Not connected")
+        val s = source?.takeIf { _conn.value is Conn.On } ?: return log(if (_arabic.value) "✗ مب متصل بالسيارة. اتصل أول." else "✗ Not connected to the car. Connect first.")
         viewModelScope.launch {
             log("=== Scan TCM  ${java.util.Date()}  coolant=${_data.value?.coolant?.toInt()}°C ===")
             val candidates = listOf(
@@ -1012,7 +1014,7 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Tries likely Nissan body-computer (TPMS) requests and logs replies, to find tyre pressures. */
     fun labScanTires() {
-        val s = source ?: return log("Not connected")
+        val s = source?.takeIf { _conn.value is Conn.On } ?: return log(if (_arabic.value) "✗ مب متصل بالسيارة. اتصل أول." else "✗ Not connected to the car. Connect first.")
         viewModelScope.launch {
             log("=== Scan TPMS  ${java.util.Date()} ===")
             for (h in listOf("765", "745", "74D", "743", "742", "797")) for (c in listOf("2101", "2102", "2103", "2104", "2130", "221901")) {
