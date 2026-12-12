@@ -20,7 +20,10 @@ interface ObdTransport {
 @SuppressLint("MissingPermission") // permission is requested by the UI before connecting
 class BluetoothTransport(private val address: String) : ObdTransport {
 
-    private var socket: BluetoothSocket? = null
+    @Volatile private var socket: BluetoothSocket? = null
+    /** The socket still being opened, so close() can abort it too. */
+    @Volatile private var pending: BluetoothSocket? = null
+    @Volatile private var closed = false
 
     override suspend fun connect() = withContext(Dispatchers.IO) {
         val adapter = BluetoothAdapter.getDefaultAdapter() ?: throw IOException("NO_BT")
@@ -36,17 +39,23 @@ class BluetoothTransport(private val address: String) : ObdTransport {
             { device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType).invoke(device, 1) as BluetoothSocket },
         )
         var last: Exception? = null
-        // The MX+ sometimes refuses the very first attempt right after another app let go: try twice.
-        for (make in attempts + attempts) {
+        // The MX+ often refuses the very first attempt right after waking up: try the normal way again at the end.
+        for (make in attempts + attempts.first()) {
+            if (closed) throw IOException("Cancelled")
             val s = try { make() } catch (e: Exception) { last = e; continue }
+            pending = s
             try {
                 s.connect()
+                pending = null
+                if (closed) { try { s.close() } catch (_: IOException) {}; throw IOException("Cancelled") }
                 socket = s
                 return@withContext
             } catch (e: Exception) {
+                pending = null
                 last = e
                 try { s.close() } catch (_: IOException) {}
-                Thread.sleep(400)
+                if (closed) throw IOException("Cancelled")
+                Thread.sleep(1000) // Android needs a moment before the next Bluetooth socket
             }
         }
         throw IOException("BT_CONNECT: " + (last?.message ?: "failed"))
@@ -76,6 +85,9 @@ class BluetoothTransport(private val address: String) : ObdTransport {
     }
 
     override fun close() {
+        closed = true
+        try { pending?.close() } catch (_: IOException) {}
+        pending = null
         try { socket?.close() } catch (_: IOException) {}
         socket = null
     }

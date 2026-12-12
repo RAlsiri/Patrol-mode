@@ -667,14 +667,14 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
             // Every 15 s for the first 5 minutes, then every minute (low battery use).
             delay(if (reconnectTries <= 20) 15_000 else 60_000)
             val c = _conn.value
-            if ((c is Conn.Failed || c is Conn.Waiting) && source === failed) connectAdapter(retry = true)
+            if ((c is Conn.Failed || c is Conn.Waiting) && source === failed && !attempting) connectAdapter(retry = true)
         }
     }
 
     /** The car's own Bluetooth just connected (car switched on): connect straight away. */
     fun carBluetoothConnected() {
         val c = _conn.value
-        if (c == Conn.Off || c is Conn.Failed || c == Conn.Waiting) connectAdapter()
+        if (c == Conn.Off || c is Conn.Failed || (c == Conn.Waiting && !attempting)) connectAdapter()
     }
 
     /** Called when the app opens: connect straight away if an adapter was chosen before. */
@@ -683,6 +683,9 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun connectDemo() = start(DemoCarSource())
+
+    /** True while a Bluetooth connect is in progress: automatic retries wait for it instead of starting a second one. */
+    @Volatile private var attempting = false
 
     fun connectAdapter(retry: Boolean = false) {
         if (!retry) reconnectTries = 0
@@ -707,15 +710,21 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
         val waiting = quiet && _conn.value == Conn.Waiting
         if (demo) leaveDemo()
         if (s is DemoCarSource) _trip.value = Trip()
-        loop?.cancel()
+        // Only one connection at a time: stop the old attempt (this also aborts a Bluetooth
+        // connect still in progress) and wait until it has really let go of the adapter.
+        val old = loop
+        old?.cancel()
         source?.stop()
         if (!waiting) DriveService.stop(getApplication())
         source = s
         // While waiting for the car, stay on "waiting" instead of flashing "connecting" every minute.
         if (!waiting) _conn.value = Conn.Connecting
         loop = viewModelScope.launch {
+            old?.join()
+            if (source !== s) return@launch
             try {
-                s.start()
+                attempting = true
+                try { s.start() } finally { attempting = false }
                 _conn.value = Conn.On(s.label)
                 _lastError.value = null
                 reconnectTries = 0
@@ -759,6 +768,7 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (e: Exception) {
                 s.stop()
+                if (source !== s) return@launch // replaced by a newer attempt: nothing to report
                 _scanStep.value = null
                 val err = friendlyError(e)
                 // Log each different error once, not on every retry.
