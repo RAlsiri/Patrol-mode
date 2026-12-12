@@ -36,7 +36,8 @@ class BluetoothTransport(private val address: String) : ObdTransport {
             { device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType).invoke(device, 1) as BluetoothSocket },
         )
         var last: Exception? = null
-        for (make in attempts) {
+        // The MX+ sometimes refuses the very first attempt right after another app let go: try twice.
+        for (make in attempts + attempts) {
             val s = try { make() } catch (e: Exception) { last = e; continue }
             try {
                 s.connect()
@@ -45,6 +46,7 @@ class BluetoothTransport(private val address: String) : ObdTransport {
             } catch (e: Exception) {
                 last = e
                 try { s.close() } catch (_: IOException) {}
+                Thread.sleep(400)
             }
         }
         throw IOException("BT_CONNECT: " + (last?.message ?: "failed"))

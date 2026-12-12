@@ -24,15 +24,33 @@ class Elm327(private val t: ObdTransport, private val log: (String) -> Unit = {}
         log("Bluetooth: connecting…")
         t.connect()
         log("Bluetooth: connected")
-        log("ATZ → " + ObdParser.lines(t.send("ATZ", 5000)).joinToString(" "))          // reset
+        // The MX+ sometimes misses the first command right after the link opens: wake it, then retry once.
+        runCatching { t.send("ATI", 1500) }
+        val z = try { t.send("ATZ", 5000) } catch (e: IOException) {
+            if (e.message?.startsWith("Timeout") != true) throw e
+            log("ATZ timeout → retry"); t.send("ATZ", 6000)
+        }
+        log("ATZ → " + ObdParser.lines(z).joinToString(" "))          // reset
         t.send("ATE0")               // echo off
         t.send("ATL0")               // linefeeds off
         t.send("ATS1")               // spaces on (easier parsing)
         t.send("ATH0")               // headers off
         t.send("ATAT1")              // adaptive timing
-        t.send("ATSP0")              // auto protocol (Y62 uses ISO 15765-4 CAN)
-        // First real request triggers the protocol search.
-        val r = t.send("0100", 10000)
+        // The Y62 is CAN 11-bit 500k (protocol 6): ask for it directly (no slow search);
+        // fall back to auto-search if that fails.
+        t.send("ATSP6")
+        var r = try { t.send("0100", 6000) } catch (e: IOException) {
+            if (e.message?.startsWith("Timeout") != true) throw e
+            "TIMEOUT"
+        }
+        if (ObdParser.pidData(r, 1, 0) == null) {
+            log("0100 (CAN 6) → " + ObdParser.lines(r).joinToString(" ") + " → auto search")
+            t.send("ATSP0")
+            r = try { t.send("0100", 12000) } catch (e: IOException) {
+                if (e.message?.startsWith("Timeout") != true) throw e
+                log("0100 timeout → retry"); t.send("0100", 12000)
+            }
+        }
         log("0100 → " + ObdParser.lines(r).joinToString(" "))
         if (ObdParser.pidData(r, 1, 0) == null) throw IOException("NO_CAR: " + ObdParser.lines(r).joinToString(" "))
         protocol = ObdParser.lines(t.send("ATDPN")).firstOrNull()?.removePrefix("A") ?: "?"
@@ -81,7 +99,10 @@ class Elm327(private val t: ObdTransport, private val log: (String) -> Unit = {}
         if (!multiOk) return want.mapNotNull { p -> read(p)?.let { p to it } }.toMap()
         val out = mutableMapOf<Pid, Double>()
         for (chunk in want.chunked(6)) {
-            val raw = t.send("01" + chunk.joinToString("") { "%02X".format(it.code) })
+            val raw = try { t.send("01" + chunk.joinToString("") { "%02X".format(it.code) }) } catch (e: IOException) {
+            if (e.message?.startsWith("Timeout") != true) throw e
+            "NO DATA"
+        }
             val got = ObdParser.multiPid(raw, chunk.associate { it.code to it.minBytes })
             if (got.isEmpty() && chunk.size > 1) {
                 // Car did not like it: go back to one at a time from now on.
@@ -117,9 +138,16 @@ class Elm327(private val t: ObdTransport, private val log: (String) -> Unit = {}
         return out.takeIf { l -> l.any { it.recent != null || it.average != null } }
     }
 
+    private var timeoutsInRow = 0
+
     suspend fun read(pid: Pid): Double? {
         if (!usable(pid)) return null
-        val raw = t.send(pid.command)
+        // A slow "NO DATA" must not drop the whole connection: count it as unsupported.
+        // Only several timeouts in a row mean the adapter is really gone.
+        val raw = try { t.send(pid.command).also { timeoutsInRow = 0 } } catch (e: IOException) {
+            if (e.message?.startsWith("Timeout") == true && ++timeoutsInRow < 3) { unsupported += pid; return null }
+            throw e
+        }
         val data = ObdParser.pidData(raw, 1, pid.code)
         if (data == null || data.size < pid.minBytes) {
             if (ObdParser.isError(raw)) unsupported += pid
@@ -127,6 +155,12 @@ class Elm327(private val t: ObdTransport, private val log: (String) -> Unit = {}
         }
         return pid.decode(data)
     }
+
+    /** True when the engine computer answers no standard live data (some GCC cars). */
+    val noStandardData: Boolean get() = supported == null && Pid.entries.filter { it != Pid.ODOMETER }.all { it in unsupported }
+
+    /** Lower reply timeout for long lab scans (ATST × 4 ms). */
+    suspend fun fastTimeout(on: Boolean) { runCatching { t.send(if (on) "ATST19" else "ATST32") } }
 
     /** Mode 01 PID 01: check-engine light status. */
     suspend fun milOn(): Boolean {
@@ -151,7 +185,21 @@ class Elm327(private val t: ObdTransport, private val log: (String) -> Unit = {}
      * Raw request for manufacturer-specific data (e.g. Nissan transmission temperature).
      * [header] sets the CAN request ID (e.g. "7E1" for the transmission module).
      */
+    /** Many requests to one computer with the header set once (fast lab scans). */
+    suspend fun rawMany(header: String, commands: List<String>, onReply: suspend (String, String) -> Unit) {
+        t.send("ATSH$header"); t.send("ATFCSH$header"); t.send("ATFCSD300000"); t.send("ATFCSM1")
+        try {
+            for (c in commands) {
+                val r = try { ObdParser.lines(t.send(c, 3000)).joinToString(" | ") } catch (e: IOException) {
+                    if (e.message?.startsWith("Timeout") == true) "TIMEOUT" else throw e
+                }
+                onReply(c, r)
+            }
+        } finally { t.send("ATFCSM0"); t.send("ATSH7DF") }
+    }
+
     suspend fun raw(header: String, command: String, session: String? = null): String {
+        if (header == "7DF") return ObdParser.lines(t.send(command, 5000)).joinToString(" | ")
         t.send("ATSH$header")
         // Long replies come in pieces; the adapter must ask this computer for the rest ("flow control").
         // For non-engine addresses it does not know where to send that, so tell it.

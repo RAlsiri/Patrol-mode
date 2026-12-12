@@ -1009,6 +1009,46 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * The engine computer of some GCC Patrols gives no standard OBD live data, so look for Nissan's own
+     * data blocks (service 21 / 22 on 7E0). Run once at idle and once at about 2,000 rpm: the values that
+     * change show which bytes are RPM, temperature, speed and so on.
+     */
+    fun labScanEngine() {
+        val s = (source as? RealCarSource)?.takeIf { _conn.value is Conn.On }
+            ?: return log(if (_arabic.value) "✗ مب متصل بالسيارة. اتصل أول." else "✗ Not connected to the car. Connect first.")
+        viewModelScope.launch {
+            log("=== Scan ECM  ${java.util.Date()} ===")
+            // Standard things that may still work: faults, check-engine status, VIN.
+            for (c in listOf("0101", "03", "07", "0A", "0902", "0900")) {
+                val r = adapterLock.withLock { s.raw("7DF", c) } ?: return@launch
+                log("7DF $c → $r")
+            }
+            adapterLock.withLock { s.fastTimeout(true) }
+            try {
+                for (session in listOf("10C0", "1081", "1003")) {
+                    val r = adapterLock.withLock { s.raw("7E0", "3E00", session) } ?: return@launch
+                    log("7E0 session $session → $r")
+                }
+                var found = 0
+                val cmds = (0x01..0xFF).map { "21%02X".format(it) } +
+                    (0x1100..0x13FF).map { "22%04X".format(it) } + listOf("22F190", "22F187", "22F18C")
+                // In chunks, so normal polling can carry on between them.
+                cmds.chunked(64).forEachIndexed { k, chunk ->
+                    log("… ${k * 64}/${cmds.size}")
+                    adapterLock.withLock {
+                        s.rawMany("7E0", chunk) { c, r ->
+                            if (r.startsWith("61") || r.startsWith("62") || r.contains(": 61") || r.contains(": 62")) { log("7E0 $c → $r"); found++ }
+                        }
+                    }
+                }
+                log("=== done: $found replies, rpm=${_data.value?.rpm?.toInt()} ===")
+            } finally {
+                adapterLock.withLock { s.fastTimeout(false) }
+            }
+        }
+    }
+
     /** Tries likely Nissan body-computer (TPMS) requests and logs replies, to find tyre pressures. */
     fun labScanTires() {
         val s = source?.takeIf { _conn.value is Conn.On } ?: return log(if (_arabic.value) "✗ مب متصل بالسيارة. اتصل أول." else "✗ Not connected to the car. Connect first.")
