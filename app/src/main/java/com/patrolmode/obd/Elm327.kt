@@ -7,7 +7,7 @@ import java.io.IOException
  * The app only READS data. The only write command is clearing fault codes,
  * and the UI asks for confirmation first.
  */
-class Elm327(private val t: ObdTransport) {
+class Elm327(private val t: ObdTransport, private val log: (String) -> Unit = {}) {
 
     var isCan = true
         private set
@@ -21,8 +21,10 @@ class Elm327(private val t: ObdTransport) {
         private set
 
     suspend fun init() {
+        log("Bluetooth: connecting…")
         t.connect()
-        t.send("ATZ", 5000)          // reset
+        log("Bluetooth: connected")
+        log("ATZ → " + ObdParser.lines(t.send("ATZ", 5000)).joinToString(" "))          // reset
         t.send("ATE0")               // echo off
         t.send("ATL0")               // linefeeds off
         t.send("ATS1")               // spaces on (easier parsing)
@@ -31,8 +33,10 @@ class Elm327(private val t: ObdTransport) {
         t.send("ATSP0")              // auto protocol (Y62 uses ISO 15765-4 CAN)
         // First real request triggers the protocol search.
         val r = t.send("0100", 10000)
-        if (ObdParser.pidData(r, 1, 0) == null) throw IOException("Car not responding. Is the ignition ON?")
+        log("0100 → " + ObdParser.lines(r).joinToString(" "))
+        if (ObdParser.pidData(r, 1, 0) == null) throw IOException("NO_CAR: " + ObdParser.lines(r).joinToString(" "))
         protocol = ObdParser.lines(t.send("ATDPN")).firstOrNull()?.removePrefix("A") ?: "?"
+        log("Protocol: $protocol")
         // Protocols 6-9 (and A/B/C user CAN) are CAN.
         isCan = protocol.firstOrNull()?.let { it in "6789ABC" } ?: true
         // Ask which PIDs exist, so we never waste time on ones the Patrol does not have.

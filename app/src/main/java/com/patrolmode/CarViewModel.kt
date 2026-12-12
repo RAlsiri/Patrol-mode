@@ -630,6 +630,26 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
 
     private var reconnectTries = 0
 
+    /** Why the last connection attempt failed, in plain words (shown on the connection bar). */
+    private val _lastError = MutableStateFlow<String?>(null)
+    val lastError: StateFlow<String?> = _lastError.asStateFlow()
+
+    private fun friendlyError(e: Exception): String {
+        val m = e.message ?: ""
+        val ar = _arabic.value
+        return when {
+            m.startsWith("BT_OFF") -> if (ar) "البلوتوث مبنّد في التيلفون. شغّله." else "Bluetooth is off. Turn it on."
+            m.startsWith("NO_BT") -> if (ar) "التيلفون ما فيه بلوتوث" else "No Bluetooth on this phone"
+            m.startsWith("BT_CONNECT") -> if (ar)
+                "ما قدرت أتصل بالقطعة. لو تطبيق OBDLink مفتوح سكّره (القطعة تتصل بتطبيق واحد بس)، وتأكد إن السيارة شغّالة."
+                else "Could not reach the adapter. If the OBDLink app is open, close it (the adapter talks to one app at a time), and make sure the car is on."
+            m.startsWith("NO_CAR") -> if (ar) "القطعة متصلة بس السيارة ما ترد. شغّل السويتش أو المكينة." else "Adapter connected but the car does not answer. Turn the ignition on."
+            m.startsWith("Timeout") -> if (ar) "القطعة ما ردّت. سكّر تطبيق OBDLink وحاول مرة ثانية." else "The adapter did not answer. Close the OBDLink app and try again."
+            e is SecurityException -> if (ar) "التطبيق يبا إذن البلوتوث (الأجهزة القريبة)." else "The app needs the Bluetooth (Nearby devices) permission."
+            else -> m.ifBlank { e.javaClass.simpleName }
+        }
+    }
+
     /**
      * If the adapter drops or the car is off: keep trying quietly. With auto-watch on
      * it never gives up, so the app connects and scans by itself every time the car starts.
@@ -670,7 +690,8 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
             _conn.value = Conn.Failed(if (_arabic.value) "اختر جهاز OBD من الإعدادات أولاً" else "Choose your OBD adapter in Settings first")
             return
         }
-        start(RealCarSource(Elm327(BluetoothTransport(addr)), settings.atfPid, settings.tirePid), quiet = retry)
+        if (!retry) log("— " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) + " connect to ${settings.adapterName ?: addr}")
+        start(RealCarSource(Elm327(BluetoothTransport(addr)) { if (!retry) log(it) }, settings.atfPid, settings.tirePid), quiet = retry)
     }
 
     fun disconnect() {
@@ -696,6 +717,7 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 s.start()
                 _conn.value = Conn.On(s.label)
+                _lastError.value = null
                 reconnectTries = 0
                 if (s is RealCarSource) DriveService.start(getApplication(),
                     if (_arabic.value) "متصل بالسيارة – التنبيهات شغّالة" else "Connected to car – alerts active")
@@ -738,6 +760,8 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 s.stop()
                 _scanStep.value = null
+                _lastError.value = friendlyError(e)
+                log("✗ " + (e.message ?: e.javaClass.simpleName))
                 // Adapter dropped after a real connection = car switched off: remember where it is parked.
                 if (s is RealCarSource && _conn.value is Conn.On) saveParking(auto = true)
                 if (s is RealCarSource && settings.autoWatch) {

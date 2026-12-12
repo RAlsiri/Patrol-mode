@@ -80,12 +80,13 @@ private fun Page(content: @Composable () -> Unit) {
 @Composable
 fun ConnectionBar(vm: CarViewModel, requestBt: (() -> Unit) -> Unit, openSettings: () -> Unit) {
     val conn by vm.conn.collectAsState()
+    val lastErr by vm.lastError.collectAsState()
     val (txt, color) = when (val c = conn) {
         Conn.Off -> tr("Not connected", "غير متصل") to Palette.dim
         Conn.Connecting -> tr("Connecting…", "جاري الاتصال…") to Palette.watch
-        Conn.Waiting -> tr("Waiting for the car to start…", "بانتظار تشغيل السيارة…") to Palette.gold
+        Conn.Waiting -> (lastErr?.let { it } ?: tr("Waiting for the car to start…", "بانتظار تشغيل السيارة…")) to Palette.gold
         is Conn.On -> (if (c.label == "DEMO") tr("Demo mode", "وضع تجريبي") else tr("Connected to car", "متصل بالسيارة")) to Palette.ok
-        is Conn.Failed -> tr("Failed: ", "فشل: ") + c.message to Palette.stop
+        is Conn.Failed -> (lastErr ?: (tr("Failed: ", "فشل: ") + c.message)) to Palette.stop
     }
     Row(
         Modifier.fillMaxWidth().background(Palette.card).padding(horizontal = 14.dp, vertical = 8.dp),
@@ -608,6 +609,13 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         Button(onClick = { requestBt { pickCarBt = false; showPicker = true } }, modifier = Modifier.fillMaxWidth()) {
             Text(tr("Choose paired adapter", "اختر القطعة المقترنة"))
         }
+        val connLog by vm.labLog.collectAsState()
+        val lastErr by vm.lastError.collectAsState()
+        lastErr?.let { Text("⚠️ $it", color = Palette.watch, fontSize = 14.sp) }
+        OutlinedButton(onClick = {
+            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("Patrol connection log", connLog))
+        }, enabled = connLog.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(tr("Copy connection log", "انسخ سجل الاتصال")) }
         Text(
             tr("First pair the OBDLink MX+ in Android Bluetooth settings (press its button, PIN 1234 if asked), then choose it here.",
                 "أول شي اقرن OBDLink MX+ من إعدادات البلوتوث في التيلفون (اضغط زر القطعة، والرمز 1234 لو طلبه)، وبعدين اختارها هني."),
@@ -664,7 +672,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save (reconnect to apply)", "حفظ (أعد الاتصال للتطبيق)")) }
 
         Spacer(Modifier.height(20.dp))
-        Text("Patrol Mode 0.10.0", color = Palette.dim, fontSize = 12.sp)
+        Text("Patrol Mode 0.10.1", color = Palette.dim, fontSize = 12.sp)
     }
 
     if (showPicker) {

@@ -23,16 +23,29 @@ class BluetoothTransport(private val address: String) : ObdTransport {
     private var socket: BluetoothSocket? = null
 
     override suspend fun connect() = withContext(Dispatchers.IO) {
-        val adapter = BluetoothAdapter.getDefaultAdapter() ?: throw IOException("No Bluetooth on this phone")
+        val adapter = BluetoothAdapter.getDefaultAdapter() ?: throw IOException("NO_BT")
+        if (!adapter.isEnabled) throw IOException("BT_OFF")
         val device = adapter.getRemoteDevice(address)
         adapter.cancelDiscovery()
-        val s = try {
-            device.createRfcommSocketToServiceRecord(SPP_UUID).also { it.connect() }
-        } catch (e: IOException) {
-            // Some adapters only accept insecure RFCOMM.
-            device.createInsecureRfcommSocketToServiceRecord(SPP_UUID).also { it.connect() }
+        // Try the normal way first, then the ways some adapters and phones need.
+        val attempts = listOf<() -> BluetoothSocket>(
+            { device.createRfcommSocketToServiceRecord(SPP_UUID) },
+            { device.createInsecureRfcommSocketToServiceRecord(SPP_UUID) },
+            { device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType).invoke(device, 1) as BluetoothSocket },
+        )
+        var last: Exception? = null
+        for (make in attempts) {
+            val s = try { make() } catch (e: Exception) { last = e; continue }
+            try {
+                s.connect()
+                socket = s
+                return@withContext
+            } catch (e: Exception) {
+                last = e
+                try { s.close() } catch (_: IOException) {}
+            }
         }
-        socket = s
+        throw IOException("BT_CONNECT: " + (last?.message ?: "failed"))
     }
 
     override suspend fun send(cmd: String, timeoutMs: Long): String = withContext(Dispatchers.IO) {
