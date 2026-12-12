@@ -1108,17 +1108,36 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Tries likely Nissan body-computer (TPMS) requests and logs replies, to find tyre pressures. */
     fun labScanTires() {
-        val s = source?.takeIf { _conn.value is Conn.On } ?: return log(if (_arabic.value) "✗ مب متصل بالسيارة. اتصل أول." else "✗ Not connected to the car. Connect first.")
+        val s = (source as? RealCarSource)?.takeIf { _conn.value is Conn.On }
+            ?: return log(if (_arabic.value) "✗ مب متصل بالسيارة. اتصل أول." else "✗ Not connected to the car. Connect first.")
         viewModelScope.launch {
-            log("=== Scan TPMS v2  ${java.util.Date()} ===")
-            val cmds = listOf("2101", "2102", "2103", "2104", "2105", "2106", "2110", "2120", "2130", "2131", "2132", "2133", "2134", "221901")
-            for (h in listOf("745", "74D", "743", "742", "797")) for (c in cmds) {
-                val r = adapterLock.withLock { s.raw(h, c) } ?: run { log("Demo mode: connect the real adapter"); return@launch }
-                if (!r.contains("NO DATA") && !r.startsWith("ERROR") && !r.startsWith("7F")) log("$h $c → $r")
+            log("=== Scan body computers v3  ${java.util.Date()} ===")
+            adapterLock.withLock { s.fastTimeout(true) }
+            try {
+                val cmds = (0x01..0xFF).map { "21%02X".format(it) }
+                for (h in listOf("745", "743", "74D", "742", "797", "740", "744", "746", "747")) {
+                    var found = 0
+                    var silent = 0
+                    for (chunk in cmds.chunked(64)) {
+                        adapterLock.withLock {
+                            s.rawMany(h, chunk) { c, r ->
+                                when {
+                                    r.startsWith("61") || r.contains("0: 61") -> { log("$h $c → $r"); found++ }
+                                    r.contains("NO DATA") || r == "TIMEOUT" -> silent++
+                                }
+                            }
+                        }
+                        if (silent >= 40 && found == 0) break // nobody at this address
+                    }
+                    log("--- $h: $found replies" + if (found == 0) " (no answer)" else "")
+                }
+                log("=== done ===")
+            } finally {
+                adapterLock.withLock { s.fastTimeout(false) }
             }
-            log("=== done (only real replies shown) ===")
         }
     }
+
 
     fun labClear() { _labLog.value = "" }
 

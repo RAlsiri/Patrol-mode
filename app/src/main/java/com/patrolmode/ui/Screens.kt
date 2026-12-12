@@ -575,17 +575,6 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
 
     val conn by vm.conn.collectAsState()
     val data by vm.data.collectAsState()
-    val driving = (conn as? Conn.On)?.label == "OBD" && (data?.speed ?: 0.0) > 10
-    if (driving) {
-        Page {
-            SectionTitle(tr("Settings", "الإعدادات"))
-            Card(Modifier.fillMaxWidth()) {
-                Text(tr("🔒 Settings are locked while driving. Stop the car to change them.", "🔒 الإعدادات مقفلة وانت تسوق. وقّف السيارة عشان تغيّرها."),
-                    color = Palette.watch, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            }
-        }
-        return
-    }
     Page {
         SectionTitle(tr("Settings", "الإعدادات"))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -673,7 +662,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save (reconnect to apply)", "حفظ (أعد الاتصال للتطبيق)")) }
 
         Spacer(Modifier.height(20.dp))
-        Text("Patrol Mode 0.11.1", color = Palette.dim, fontSize = 12.sp)
+        Text("Patrol Mode 0.11.2", color = Palette.dim, fontSize = 12.sp)
     }
 
     if (showPicker) {
