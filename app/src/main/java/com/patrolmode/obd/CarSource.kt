@@ -118,16 +118,21 @@ class RealCarSource(
         fun word(id: String) = heard[id]?.lastOrNull()?.split(' ')?.takeIf { it.size >= 2 }
             ?.let { it[0].toInt(16) * 256 + it[1].toInt(16) }
         var rpm = word("180")?.let { it / 8.0 }
-        if (rpm == null) {
-            // Fallback: ask the engine computer (Nissan session C0): 22 1201 × 12.5 rpm.
-            elm.rawMany("7E0", NISSAN_FAST, "10C0") { _, r ->
-                ObdParser.messages(r.replace("|", "\r")).firstOrNull()?.let { b ->
-                    if (b.size >= 5 && b[0] == 0x62) rpm = (b[3] * 256 + b[4]) * 12.5
+        var maf: Double? = null
+        // Ask the engine computer (Nissan session C0) for: engine speed if the network gave none
+        // (22 1201 × 12.5 rpm), and every 3rd refresh the air flow (22 1209 × 0.01 g/s: 5.3 at idle).
+        val ask = buildList { if (rpm == null) add("221201"); if (tick % 3 == 1) add("221209") }
+        if (ask.isNotEmpty()) elm.rawMany("7E0", ask, "10C0") { c, r ->
+            ObdParser.messages(r.replace("|", "\r")).firstOrNull()?.let { b ->
+                if (b.size >= 5 && b[0] == 0x62) {
+                    val w = b[3] * 256 + b[4]
+                    if (c == "221201") rpm = w * 12.5 else maf = w / 100.0
                 }
             }
         }
         return CarData(
             rpm = rpm,
+            maf = maf,
             speed = word("354")?.let { it / 100.0 },
             tires = if (tick % 25 == 1 && tirePid.enabled) readTires() else null,
         )

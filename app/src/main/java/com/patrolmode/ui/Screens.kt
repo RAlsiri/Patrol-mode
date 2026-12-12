@@ -141,44 +141,51 @@ fun DashboardScreen(vm: CarViewModel, openFaults: () -> Unit = {}) {
             { ArcGauge(if (conn is Conn.On || speed == null) tr("Speed", "السرعة") else tr("Speed (GPS)", "السرعة (GPS)"), speed, tr("km/h", "كم/س"), 0.0, 220.0, it, warn = vm.settings.speedLimit.toDouble()) },
             { ArcGauge(tr("RPM", "الدوران"), d?.rpm, "rpm", 0.0, 6500.0, it, warn = 5500.0, danger = 6200.0) },
         )
-        Grid2(
-            { ArcGauge(tr("Engine temp", "حرارة المحرك"), d?.coolant, "°C", 40.0, 130.0, it, warn = 103.0, danger = 110.0) },
-            { ArcGauge(tr("Gearbox temp", "حرارة الجير"), d?.atf, "°C", 40.0, 140.0, it, warn = 105.0, danger = 120.0) },
-        )
-        Grid2(
-            { Stat(tr("Battery", "البطارية"), d?.voltage?.let { "%.1f V".format(it) } ?: "--", it) },
-            { Stat(tr("Fuel", "البترول"), d?.fuelLevel?.let { "${it.roundToInt()}%" } ?: "--", it) },
-        )
-        Grid2(
-            { Stat(tr("Oil temp", "حرارة الزيت"), d?.oil?.let { "${it.roundToInt()}°C" } ?: "--", it) },
-            { Stat(tr("Outside", "حرارة الجو"), d?.ambient?.let { "${it.roundToInt()}°C" } ?: "--", it) },
-        )
-        Grid2(
-            { Stat(tr("Engine load", "حمل المحرك"), d?.load?.let { "${it.roundToInt()}%" } ?: "--", it) },
-            { Stat(tr("Fuel use now", "الاستهلاك الحين"), d?.fuelLph?.let { "%.1f L/h".format(it) } ?: "--", it) },
-        )
+        // Connected: show only what this car actually gives (the GCC Patrol hides most standard readings).
+        // The rest is listed below as "still being found" instead of empty boxes.
+        val hide = conn is Conn.On
+        val missing = mutableListOf<String>()
+        fun <T> has(v: T?, name: String): Boolean = (v != null || !hide).also { if (!it) missing += name }
+        val gauges = buildList<@Composable (Modifier) -> Unit> {
+            if (has(d?.coolant, tr("engine temp", "حرارة المحرك"))) add { ArcGauge(tr("Engine temp", "حرارة المحرك"), d?.coolant, "°C", 40.0, 130.0, it, warn = 103.0, danger = 110.0) }
+            if (has(d?.atf, tr("gearbox temp", "حرارة الجير"))) add { ArcGauge(tr("Gearbox temp", "حرارة الجير"), d?.atf, "°C", 40.0, 140.0, it, warn = 105.0, danger = 120.0) }
+        }
+        val stats = buildList<@Composable (Modifier) -> Unit> {
+            if (has(d?.voltage, tr("battery", "البطارية"))) add { Stat(tr("Battery", "البطارية"), d?.voltage?.let { "%.1f V".format(it) } ?: "--", it) }
+            if (has(d?.fuelLevel, tr("fuel level", "البترول"))) add { Stat(tr("Fuel", "البترول"), d?.fuelLevel?.let { "${it.roundToInt()}%" } ?: "--", it) }
+            if (has(d?.oil, tr("oil temp", "حرارة الزيت"))) add { Stat(tr("Oil temp", "حرارة الزيت"), d?.oil?.let { "${it.roundToInt()}°C" } ?: "--", it) }
+            if (has(d?.ambient, tr("outside temp", "حرارة الجو"))) add { Stat(tr("Outside", "حرارة الجو"), d?.ambient?.let { "${it.roundToInt()}°C" } ?: "--", it) }
+            if (has(d?.load, tr("engine load", "حمل المحرك"))) add { Stat(tr("Engine load", "حمل المحرك"), d?.load?.let { "${it.roundToInt()}%" } ?: "--", it) }
+            if (has(d?.fuelLph, tr("fuel use", "الاستهلاك"))) add { Stat(tr("Fuel use now", "الاستهلاك الحين"), d?.fuelLph?.let { "%.1f L/h".format(it) } ?: "--", it) }
+        }
+        val health = buildList<@Composable (Modifier) -> Unit> {
+            if (has(d?.ltftB1 ?: d?.stftB1, tr("fuel mix", "خلطة البترول"))) {
+                add { Stat(tr("Fuel mix – bank 1", "خلطة البترول – الجهة 1"), trim(d?.stftB1, d?.ltftB1), it, trimColor(d?.ltftB1)) }
+                add { Stat(tr("Fuel mix – bank 2", "خلطة البترول – الجهة 2"), trim(d?.stftB2, d?.ltftB2), it, trimColor(d?.ltftB2)) }
+            }
+            if (has(d?.timing, tr("ignition timing", "توقيت الإشعال"))) add { Stat(tr("Ignition timing", "توقيت الإشعال"), d?.timing?.let { "%.0f°".format(it) } ?: "--", it) }
+            if (has(d?.intake, tr("intake air", "هواء السحب"))) add { Stat(tr("Intake air", "هواء السحب"), d?.intake?.let { "${it.roundToInt()}°C" } ?: "--", it) }
+        }
+        @Composable fun grid(items: List<@Composable (Modifier) -> Unit>) = items.chunked(2).forEach { row ->
+            Grid2(row[0], row.getOrNull(1) ?: { m -> Spacer(m) })
+        }
+        grid(gauges)
+        grid(stats)
         SectionTitle(tr("V8 health", "صحة المحرك V8"))
-        Grid2(
-            { Stat(tr("Fuel mix – bank 1", "خلطة البترول – الجهة 1"), trim(d?.stftB1, d?.ltftB1), it, trimColor(d?.ltftB1)) },
-            { Stat(tr("Fuel mix – bank 2", "خلطة البترول – الجهة 2"), trim(d?.stftB2, d?.ltftB2), it, trimColor(d?.ltftB2)) },
-        )
-        FuelTrimHelp()
+        grid(health)
+        if (health.isNotEmpty()) FuelTrimHelp()
         val misfires by vm.misfires.collectAsState()
         misfires?.let { MisfireCard(it, vm::refreshMisfires) }
-        Grid2(
-            { Stat(tr("Ignition timing", "توقيت الإشعال"), d?.timing?.let { "%.0f°".format(it) } ?: "--", it) },
-            { Stat(tr("Intake air", "هواء السحب"), d?.intake?.let { "${it.roundToInt()}°C" } ?: "--", it) },
-        )
         val count = faults.all.size
         Stat(
             tr("Fault codes", "أكواد الأعطال"),
             if (count == 0) tr("None ✓", "ماشي ✓") else tr("$count found – open Faults tab", "$count – افتح صفحة الأعطال"),
             color = if (count == 0) Palette.ok else Palette.watch,
         )
-        if (d?.atf == null) {
+        if (missing.isNotEmpty()) {
             Text(
-                tr("Gearbox temperature needs the Nissan transmission request, which we set up in the car after the adapter arrives (Settings → Gearbox temp).",
-                    "حرارة الجير تبا أمر نيسان الخاص، بنضبطه في السيارة بعد ما توصل القطعة (الإعدادات ← حرارة الجير)."),
+                tr("Your Patrol doesn't send these the standard way, so they're hidden until we find Nissan's own reading: ",
+                    "سيارتك ما ترسل هذي بالطريقة العادية، فمخفية لين نحصّل قراءة نيسان الخاصة فيها: ") + missing.joinToString("، "),
                 color = Palette.dim, fontSize = 12.sp,
             )
         }
@@ -662,7 +669,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save (reconnect to apply)", "حفظ (أعد الاتصال للتطبيق)")) }
 
         Spacer(Modifier.height(20.dp))
-        Text("Patrol Mode 0.12.0", color = Palette.dim, fontSize = 12.sp)
+        Text("Patrol Mode 0.12.1", color = Palette.dim, fontSize = 12.sp)
     }
 
     if (showPicker) {
