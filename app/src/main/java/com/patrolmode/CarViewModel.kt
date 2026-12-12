@@ -739,7 +739,9 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
                 var engineOffSince: Long? = null
                 var lastMisfireCheck = System.currentTimeMillis()
                 while (isActive) {
-                    val d = adapterLock.withLock { s.poll() }
+                    val polled = adapterLock.withLock { s.poll() }
+                    // GCC Patrol gives no standard speed: use the phone's GPS speed until the Nissan one is found.
+                    val d = if (polled.speed == null && s is RealCarSource) polled.copy(speed = _gpsSpeed.value) else polled
                     val now = System.currentTimeMillis()
                     merge(d)
                     accumulateTrip(d, (now - lastPoll) / 1000.0)
@@ -791,7 +793,7 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
     private fun merge(n: CarData) {
         val o = _data.value
         _data.value = if (o == null) n else CarData(
-            rpm = n.rpm ?: o.rpm, speed = n.speed ?: o.speed, coolant = n.coolant ?: o.coolant,
+            rpm = n.rpm ?: o.rpm, speed = n.speed, coolant = n.coolant ?: o.coolant,
             intake = n.intake ?: o.intake, oil = n.oil ?: o.oil, atf = n.atf ?: o.atf,
             load = n.load ?: o.load, throttle = n.throttle ?: o.throttle, maf = n.maf ?: o.maf,
             map = n.map ?: o.map, timing = n.timing ?: o.timing, fuelLevel = n.fuelLevel ?: o.fuelLevel,
