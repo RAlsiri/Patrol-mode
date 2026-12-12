@@ -26,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
@@ -672,17 +673,25 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save (reconnect to apply)", "حفظ (أعد الاتصال للتطبيق)")) }
 
         Spacer(Modifier.height(20.dp))
-        Text("Patrol Mode 0.10.6", color = Palette.dim, fontSize = 12.sp)
+        Text("Patrol Mode 0.10.7", color = Palette.dim, fontSize = 12.sp)
     }
 
     if (showPicker) {
         val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
         val devices = runCatching { bm.adapter?.bondedDevices?.toList() }.getOrNull().orEmpty()
+            // OBD adapters first when choosing the adapter, everything else after (by name).
+            .sortedWith(compareBy({ d ->
+                val n = (runCatching { d.name }.getOrNull() ?: "").lowercase()
+                if (!pickCarBt && (n.contains("obd") || n.contains("elm") || n.contains("vlink") || n.contains("vgate"))) 0 else 1
+            }, { d -> (runCatching { d.name }.getOrNull() ?: d.address).lowercase() }))
         AlertDialog(
             onDismissRequest = { showPicker = false },
             title = { Text(tr("Paired devices", "الأجهزة المقترنة")) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                ) {
                     if (devices.isEmpty()) Text(tr("No paired devices. Pair the adapter in Bluetooth settings first.", "ماشي أجهزة مقترنة. اقرن القطعة من إعدادات البلوتوث أول."))
                     devices.forEach { dev ->
                         val name = runCatching { dev.name }.getOrNull() ?: dev.address
