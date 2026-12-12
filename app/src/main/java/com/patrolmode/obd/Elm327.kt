@@ -157,7 +157,7 @@ class Elm327(private val t: ObdTransport, private val log: (String) -> Unit = {}
     }
 
     /** True when the engine computer answers no standard live data (some GCC cars). */
-    val noStandardData: Boolean get() = supported == null && Pid.entries.filter { it != Pid.ODOMETER }.all { it in unsupported }
+    val noStandardData: Boolean get() = supported == null && listOf(Pid.RPM, Pid.SPEED, Pid.COOLANT_TEMP).all { it in unsupported }
 
     /** Lower reply timeout for long lab scans (ATST × 4 ms). */
     suspend fun fastTimeout(on: Boolean) { runCatching { t.send(if (on) "ATST19" else "ATST32") } }

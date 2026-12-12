@@ -62,6 +62,18 @@ interface CarSource {
     fun stop()
 }
 
+/** Nissan engine readings polled on every refresh (confirmed ones only). */
+val NISSAN_FAST = listOf("221201")
+
+/** Nissan engine readings that changed between idle and 2,000 rpm: watched in the Lab to name them. */
+val NISSAN_WATCH = listOf(
+    "221103", "221106", "221107", "221108", "221110", "221117", "22111A", "22111B", "22111E",
+    "221123", "221124", "221126", "221135", "22113C", "22114E", "22114F", "221162", "221163",
+    "221178", "221182", "221201", "221204", "221206", "221207", "221208", "221209", "22120D",
+    "22120E", "22120F", "221210", "221218", "221219", "221223", "221225", "221246", "221265",
+    "221302", "221307", "22130B",
+)
+
 class RealCarSource(
     private val elm: Elm327,
     private val atfPid: CustomPid,
@@ -74,6 +86,7 @@ class RealCarSource(
 
     override suspend fun poll(): CarData {
         tick++
+        if (elm.noStandardData) return nissanPoll()
         // Fast values every poll; slow values every 5th poll to keep the refresh rate high.
         val slow = tick % 5 == 1
         val fast = listOf(Pid.RPM, Pid.SPEED, Pid.COOLANT_TEMP, Pid.ENGINE_LOAD, Pid.THROTTLE, Pid.MAF)
@@ -90,6 +103,25 @@ class RealCarSource(
             atf = if (slow && atfPid.enabled) readAtf() else null,
             tires = if (tick % 25 == 1 && tirePid.enabled) readTires() else null,
             milOn = if (slow) elm.milOn() else null,
+        )
+    }
+
+    /**
+     * GCC Patrol: the engine computer gives no standard data, only Nissan's own (session C0, service 22).
+     * Found in the car: 22 1201 = engine speed × 12.5 rpm (675 at idle, 1825 revved).
+     * More readings are added here once they are confirmed in the car.
+     */
+    private suspend fun nissanPoll(): CarData {
+        val got = HashMap<String, List<Int>>()
+        elm.rawMany("7E0", NISSAN_FAST, "10C0") { c, r ->
+            ObdParser.messages(r.replace("|", "\r")).firstOrNull()?.let { b ->
+                if (b.size >= 3 && b[0] == 0x62) got[c] = b.drop(3)
+            }
+        }
+        fun word(c: String) = got[c]?.takeIf { it.size >= 2 }?.let { it[0] * 256 + it[1] }
+        return CarData(
+            rpm = word("221201")?.let { it * 12.5 },
+            tires = if (tick % 25 == 1 && tirePid.enabled) readTires() else null,
         )
     }
 

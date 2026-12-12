@@ -1077,6 +1077,33 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Watches the Nissan engine readings for about 2 minutes, one line every few seconds, so each
+     * one can be matched to what the car is doing (idle, revving, driving, the dashboard gauges).
+     */
+    fun labWatchEngine() {
+        val s = (source as? RealCarSource)?.takeIf { _conn.value is Conn.On }
+            ?: return log(if (_arabic.value) "✗ مب متصل بالسيارة. اتصل أول." else "✗ Not connected to the car. Connect first.")
+        viewModelScope.launch {
+            log("=== Watch ECM  ${java.util.Date()} ===")
+            log("t  " + com.patrolmode.obd.NISSAN_WATCH.joinToString(" ") { it.drop(2) })
+            val t0 = System.currentTimeMillis()
+            while (System.currentTimeMillis() - t0 < 120_000) {
+                val vals = LinkedHashMap<String, String>()
+                adapterLock.withLock {
+                    s.rawMany("7E0", com.patrolmode.obd.NISSAN_WATCH, "10C0") { c, r ->
+                        val b = com.patrolmode.obd.ObdParser.messages(r.replace("|", "\r")).firstOrNull()
+                        vals[c] = if (b != null && b.size > 3 && b[0] == 0x62) b.drop(3).joinToString("") { "%02X".format(it) } else "--"
+                    }
+                }
+                val sec = (System.currentTimeMillis() - t0) / 1000
+                log("${sec}s rpm=${_data.value?.rpm?.toInt()} " + com.patrolmode.obd.NISSAN_WATCH.joinToString(" ") { vals[it] ?: "--" })
+                delay(1500)
+            }
+            log("=== watch done ===")
+        }
+    }
+
     /** Tries likely Nissan body-computer (TPMS) requests and logs replies, to find tyre pressures. */
     fun labScanTires() {
         val s = source?.takeIf { _conn.value is Conn.On } ?: return log(if (_arabic.value) "✗ مب متصل بالسيارة. اتصل أول." else "✗ Not connected to the car. Connect first.")
