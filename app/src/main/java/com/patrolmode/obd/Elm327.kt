@@ -39,16 +39,33 @@ class Elm327(private val t: ObdTransport, private val log: (String) -> Unit = {}
         log("Protocol: $protocol")
         // Protocols 6-9 (and A/B/C user CAN) are CAN.
         isCan = protocol.firstOrNull()?.let { it in "6789ABC" } ?: true
-        // Ask which PIDs exist, so we never waste time on ones the Patrol does not have.
-        val sup = ObdParser.pidData(r, 1, 0)?.let { ObdParser.supportedPids(0, it) }?.toMutableSet()
-        if (sup != null) {
+        // Who answers? (headers on, for the connection log only)
+        runCatching {
+            t.send("ATH1")
+            log("0100 with headers → " + ObdParser.lines(t.send("0100", 5000)).joinToString(" | "))
+            t.send("ATH0")
+        }
+        // Ask which PIDs exist. Several computers can answer: combine all their lists.
+        val sup = ObdParser.supportedAll(r, 0).toMutableSet()
+        if (sup.isNotEmpty()) {
             var base = 0
             while ((base + 0x20) in sup && base < 0xC0) {
                 base += 0x20
-                val d = ObdParser.pidData(t.send("01%02X".format(base)), 1, base) ?: break
-                sup += ObdParser.supportedPids(base, d)
+                val more = ObdParser.supportedAll(t.send("01%02X".format(base), 5000), base)
+                if (more.isEmpty()) break
+                sup += more
             }
             supported = sup
+            log("Supported PIDs: " + sup.sorted().joinToString(" ") { "%02X".format(it) })
+        } else {
+            // An empty list cannot be right for a running car: ignore it and try each reading.
+            supported = null
+            log("Supported list empty → trying every reading")
+        }
+        // Quick test of the main readings, for the log.
+        for (p in listOf(Pid.RPM, Pid.COOLANT_TEMP, Pid.SPEED, Pid.MODULE_VOLTAGE)) {
+            val raw = runCatching { t.send(p.command, 3000) }.getOrDefault("ERR")
+            log("${p.command} → " + ObdParser.lines(raw).joinToString(" "))
         }
         multiOk = isCan
     }

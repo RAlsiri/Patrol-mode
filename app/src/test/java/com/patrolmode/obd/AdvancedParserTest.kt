@@ -50,4 +50,11 @@ class AdvancedParserTest {
         assertEquals(46, r.first { it.tid == 0x0C }.value)
         assertTrue(ObdParser.mode06("NO DATA\r>", 0xA4).isEmpty())
     }
+
+    @Test fun supportedUnionOfSeveralComputers() {
+        // One computer says "none", the engine computer lists its PIDs.
+        val s = ObdParser.supportedAll("41 00 00 00 00 00\r41 00 BE 3F A8 13\r>", 0)
+        assertTrue(0x0C in s && 0x05 in s && 0x20 in s)
+        assertTrue(ObdParser.supportedAll("41 00 00 00 00 00\r>", 0).isEmpty())
+    }
 }

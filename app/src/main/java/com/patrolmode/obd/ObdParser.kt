@@ -169,6 +169,17 @@ object ObdParser {
         return out
     }
 
+    /** Support bitmaps from every computer that answered (union). */
+    fun supportedAll(raw: String, base: Int): Set<Int> {
+        val out = mutableSetOf<Int>()
+        for (line in lines(raw)) {
+            val b = hexBytes(line.replace(frameIndex, ""))
+            val i = (0 until b.size - 1).firstOrNull { b[it] == 0x41 && b[it + 1] == base } ?: continue
+            out += supportedPids(base, b.drop(i + 2))
+        }
+        return out
+    }
+
     /** Mode 01 support bitmaps (PIDs 00, 20, 40 …): which PIDs the car answers. */
     fun supportedPids(base: Int, data: List<Int>): Set<Int> {
         val out = mutableSetOf<Int>()
