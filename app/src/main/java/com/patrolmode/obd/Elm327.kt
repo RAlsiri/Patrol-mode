@@ -220,5 +220,28 @@ class Elm327(private val t: ObdTransport, private val log: (String) -> Unit = {}
         }
     }
 
+    /**
+     * Listens to everything the car's computers broadcast to each other for [ms]
+     * (speed, temperatures, tyre pressures… are often sent this way). Returns ID → payloads in order.
+     */
+    suspend fun listen(ms: Long): Map<String, List<String>> {
+        t.send("ATH1")
+        val raw = try {
+            var r = t.monitor("STMA", ms)
+            if (r.trim().startsWith("?")) r = t.monitor("ATMA", ms)
+            r
+        } finally {
+            runCatching { t.send("ATH0") }
+        }
+        val out = LinkedHashMap<String, MutableList<String>>()
+        for (line in raw.split('\r', '\n')) {
+            val p = line.trim().split(' ').filter { it.isNotEmpty() }
+            if (p.size < 2 || !p[0].matches(Regex("[0-9A-F]{3}"))) continue
+            if (!p.drop(1).all { it.matches(Regex("[0-9A-F]{2}")) }) continue
+            out.getOrPut(p[0]) { mutableListOf() }.add(p.drop(1).joinToString(" "))
+        }
+        return out.toSortedMap()
+    }
+
     fun close() = t.close()
 }

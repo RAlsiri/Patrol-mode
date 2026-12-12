@@ -13,6 +13,8 @@ interface ObdTransport {
     suspend fun connect()
     /** Sends [cmd] and returns the raw reply up to the '>' prompt. */
     suspend fun send(cmd: String, timeoutMs: Long = 3000): String
+    /** Sends [cmd] (a "monitor all" command), collects everything for [ms], then stops it. */
+    suspend fun monitor(cmd: String, ms: Long): String = throw IOException("monitor not supported")
     fun close()
 }
 
@@ -82,6 +84,37 @@ class BluetoothTransport(private val address: String) : ObdTransport {
             }
         }
         throw IOException("Timeout waiting for '$cmd'")
+    }
+
+    override suspend fun monitor(cmd: String, ms: Long): String = withContext(Dispatchers.IO) {
+        val s = socket ?: throw IOException("Not connected")
+        val input = s.inputStream
+        while (input.available() > 0) input.read()
+        s.outputStream.write((cmd + "\r").toByteArray(Charsets.US_ASCII))
+        s.outputStream.flush()
+        val sb = StringBuilder()
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end && sb.length < 400_000) {
+            if (input.available() > 0) {
+                val n = input.available()
+                val buf = ByteArray(n)
+                val r = input.read(buf)
+                if (r < 0) throw IOException("Adapter disconnected")
+                sb.append(String(buf, 0, r, Charsets.US_ASCII))
+            } else Thread.sleep(5)
+        }
+        // Any character stops monitoring; then wait for the prompt.
+        s.outputStream.write("\r".toByteArray(Charsets.US_ASCII))
+        s.outputStream.flush()
+        val stopBy = System.currentTimeMillis() + 3000
+        while (System.currentTimeMillis() < stopBy) {
+            if (input.available() > 0) {
+                val c = input.read()
+                if (c < 0 || c.toChar() == '>') break
+                sb.append(c.toChar())
+            } else Thread.sleep(5)
+        }
+        sb.toString()
     }
 
     override fun close() {

@@ -1106,6 +1106,28 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Listens to the car's own network for a few seconds and lists every message ID with its
+     * values. The dashboard gets speed, temperatures and tyre pressures this way, so they can be found here.
+     */
+    fun labListen() {
+        val s = (source as? RealCarSource)?.takeIf { _conn.value is Conn.On }
+            ?: return log(if (_arabic.value) "✗ مب متصل بالسيارة. اتصل أول." else "✗ Not connected to the car. Connect first.")
+        viewModelScope.launch {
+            log("=== Listen  ${java.util.Date()}  rpm=${_data.value?.rpm?.toInt()} gps=${_gpsSpeed.value?.toInt()} km/h ===")
+            val m = try { adapterLock.withLock { s.listen(4000) } } catch (e: Exception) {
+                log("✗ ${e.message}"); return@launch
+            }
+            if (m.isEmpty()) { log("(nothing heard)"); return@launch }
+            for ((id, list) in m) {
+                val distinct = list.distinct()
+                log("$id ×${list.size}: " + if (distinct.size == 1) distinct[0]
+                    else distinct.take(4).joinToString(" / ") + if (distinct.size > 4) " … (${distinct.size} kinds) last ${list.last()}" else "")
+            }
+            log("=== ${m.size} IDs ===")
+        }
+    }
+
     /** Tries likely Nissan body-computer (TPMS) requests and logs replies, to find tyre pressures. */
     fun labScanTires() {
         val s = (source as? RealCarSource)?.takeIf { _conn.value is Conn.On }
