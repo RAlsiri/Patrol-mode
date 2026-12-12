@@ -1115,7 +1115,7 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
             ?: return log(if (_arabic.value) "✗ مب متصل بالسيارة. اتصل أول." else "✗ Not connected to the car. Connect first.")
         viewModelScope.launch {
             log("=== Listen  ${java.util.Date()}  rpm=${_data.value?.rpm?.toInt()} gps=${_gpsSpeed.value?.toInt()} km/h ===")
-            val m = try { adapterLock.withLock { s.listen(4000) } } catch (e: Exception) {
+            val m = try { adapterLock.withLock { s.listen(12000) } } catch (e: Exception) {
                 log("✗ ${e.message}"); return@launch
             }
             if (m.isEmpty()) { log("(nothing heard)"); return@launch }

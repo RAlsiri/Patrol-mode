@@ -662,7 +662,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save (reconnect to apply)", "حفظ (أعد الاتصال للتطبيق)")) }
 
         Spacer(Modifier.height(20.dp))
-        Text("Patrol Mode 0.11.3", color = Palette.dim, fontSize = 12.sp)
+        Text("Patrol Mode 0.12.0", color = Palette.dim, fontSize = 12.sp)
     }
 
     if (showPicker) {
@@ -826,7 +826,7 @@ private fun LabTool(vm: CarViewModel) {
                 color = Palette.text, fontSize = 13.sp)
             Button(onClick = vm::labScanEngine, modifier = Modifier.fillMaxWidth()) { Text(tr("Scan engine (Nissan data)", "افحص المكينة (بيانات نيسان)"), maxLines = 1) }
             Button(onClick = vm::labWatchEngine, modifier = Modifier.fillMaxWidth()) { Text(tr("Watch engine (2 min)", "راقب المكينة (دقيقتين)"), maxLines = 1) }
-            Button(onClick = vm::labListen, modifier = Modifier.fillMaxWidth()) { Text(tr("Listen to car network (4 s)", "اسمع شبكة السيارة (٤ ثواني)"), maxLines = 1) }
+            Button(onClick = vm::labListen, modifier = Modifier.fillMaxWidth()) { Text(tr("Listen to car network (12 s)", "اسمع شبكة السيارة (١٢ ثانية)"), maxLines = 1) }
             // Two buttons per row: four in one row squeezed the Arabic into one letter per line.
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = vm::labScanTransmission, modifier = Modifier.weight(1f)) { Text(tr("Scan gearbox", "افحص الجير"), maxLines = 1) }

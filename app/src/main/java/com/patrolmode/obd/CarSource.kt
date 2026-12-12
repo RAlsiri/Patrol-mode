@@ -112,15 +112,23 @@ class RealCarSource(
      * More readings are added here once they are confirmed in the car.
      */
     private suspend fun nissanPoll(): CarData {
-        val got = HashMap<String, List<Int>>()
-        elm.rawMany("7E0", NISSAN_FAST, "10C0") { c, r ->
-            ObdParser.messages(r.replace("|", "\r")).firstOrNull()?.let { b ->
-                if (b.size >= 3 && b[0] == 0x62) got[c] = b.drop(3)
+        // The car's own network, as the dashboard hears it (found in the car):
+        //   180 bytes 0-1 = engine speed × 1/8 rpm, 354 bytes 0-1 = vehicle speed × 0.01 km/h.
+        val heard = runCatching { elm.listen(350, listOf("180", "354")) }.getOrDefault(emptyMap())
+        fun word(id: String) = heard[id]?.lastOrNull()?.split(' ')?.takeIf { it.size >= 2 }
+            ?.let { it[0].toInt(16) * 256 + it[1].toInt(16) }
+        var rpm = word("180")?.let { it / 8.0 }
+        if (rpm == null) {
+            // Fallback: ask the engine computer (Nissan session C0): 22 1201 × 12.5 rpm.
+            elm.rawMany("7E0", NISSAN_FAST, "10C0") { _, r ->
+                ObdParser.messages(r.replace("|", "\r")).firstOrNull()?.let { b ->
+                    if (b.size >= 5 && b[0] == 0x62) rpm = (b[3] * 256 + b[4]) * 12.5
+                }
             }
         }
-        fun word(c: String) = got[c]?.takeIf { it.size >= 2 }?.let { it[0] * 256 + it[1] }
         return CarData(
-            rpm = word("221201")?.let { it * 12.5 },
+            rpm = rpm,
+            speed = word("354")?.let { it / 100.0 },
             tires = if (tick % 25 == 1 && tirePid.enabled) readTires() else null,
         )
     }

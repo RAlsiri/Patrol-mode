@@ -129,6 +129,18 @@ object ObdParser {
      * Splits a reply into messages: an ISO-TP multi-frame reply ("00E", "0: ..", "1: ..")
      * becomes one byte list; every other line is its own single-frame message (one per ECU).
      */
+    /** Lines heard in monitor mode ("ID b0 b1 …", headers on) → ID → payloads in order. */
+    fun monitor(raw: String): Map<String, List<String>> {
+        val out = sortedMapOf<String, MutableList<String>>()
+        for (line in raw.split('\r', '\n')) {
+            val p = line.trim().split(' ').filter { it.isNotEmpty() }
+            if (p.size < 2 || !p[0].matches(Regex("[0-9A-F]{3}"))) continue
+            if (!p.drop(1).all { it.matches(Regex("[0-9A-F]{2}")) }) continue
+            out.getOrPut(p[0]) { mutableListOf() }.add(p.drop(1).joinToString(" "))
+        }
+        return out
+    }
+
     fun messages(raw: String): List<List<Int>> {
         val out = mutableListOf<List<Int>>()
         var frames: MutableList<Pair<Int, List<Int>>>? = null
