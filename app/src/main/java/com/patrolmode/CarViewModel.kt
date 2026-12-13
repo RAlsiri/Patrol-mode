@@ -1133,7 +1133,8 @@ class CarViewModel(app: Application) : AndroidViewModel(app) {
         val s = (source as? RealCarSource)?.takeIf { _conn.value is Conn.On }
             ?: return log(if (_arabic.value) "✗ مب متصل بالسيارة. اتصل أول." else "✗ Not connected to the car. Connect first.")
         viewModelScope.launch {
-            log("=== Scan body computers v3  ${java.util.Date()} ===")
+            log("=== Scan body computers v3  ${java.util.Date()}  rpm=${_data.value?.rpm?.toInt()} ===")
+            if (_data.value?.rpm == null) log("(engine reading missing: is the car on?)")
             adapterLock.withLock { s.fastTimeout(true) }
             try {
                 val cmds = (0x01..0xFF).map { "21%02X".format(it) }

@@ -190,7 +190,8 @@ class Elm327(private val t: ObdTransport, private val log: (String) -> Unit = {}
         header: String, commands: List<String>, session: String? = null,
         onReply: suspend (String, String) -> Unit,
     ) {
-        t.send("ATSH$header"); t.send("ATFCSH$header"); t.send("ATFCSD300000"); t.send("ATFCSM1")
+        // Headers off first: a listen that was cut short can leave them on, and then no reply would parse.
+        t.send("ATH0"); t.send("ATSH$header"); t.send("ATFCSH$header"); t.send("ATFCSD300000"); t.send("ATFCSM1")
         try {
             for ((i, c) in commands.withIndex()) {
                 // Keep the Nissan diagnostic session open: it closes by itself after a few seconds of quiet.
@@ -204,6 +205,7 @@ class Elm327(private val t: ObdTransport, private val log: (String) -> Unit = {}
     }
 
     suspend fun raw(header: String, command: String, session: String? = null): String {
+        t.send("ATH0")
         if (header == "7DF") return ObdParser.lines(t.send(command, 5000)).joinToString(" | ")
         t.send("ATSH$header")
         // Long replies come in pieces; the adapter must ask this computer for the rest ("flow control").

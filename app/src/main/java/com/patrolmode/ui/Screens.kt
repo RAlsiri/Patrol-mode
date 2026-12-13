@@ -670,7 +670,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save (reconnect to apply)", "حفظ (أعد الاتصال للتطبيق)")) }
 
         Spacer(Modifier.height(20.dp))
-        Text("Patrol Mode 0.12.2", color = Palette.dim, fontSize = 12.sp)
+        Text("Patrol Mode 0.12.3", color = Palette.dim, fontSize = 12.sp)
     }
 
     if (showPicker) {
@@ -993,12 +993,12 @@ private fun MyCarCard(vm: CarViewModel) {
     val s = vm.settings
     val c = com.patrolmode.data.CarProfile
     var vin by remember { mutableStateOf(s.vin) }
-    Card(Modifier.fillMaxWidth()) {
+    Card(Modifier.fillMaxWidth()) { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(tr("My car", "سيارتي"), color = Palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
-        @Composable fun line(k: String, v: String) = Row {
-            Text(k, color = Palette.dim, fontSize = 14.sp, modifier = Modifier.weight(1f))
-            Text(v, color = Palette.text, fontSize = 14.sp)
+        @Composable fun line(k: String, v: String) = Row(Modifier.fillMaxWidth()) {
+            Text(k, color = Palette.dim, fontSize = 14.sp, modifier = Modifier.weight(0.4f))
+            Text(v, color = Palette.text, fontSize = 14.sp, modifier = Modifier.weight(0.6f))
         }
         line(tr("Model", "الموديل"), tr(c.MODEL_EN, c.MODEL_AR))
         line(tr("Built", "سنة وشهر الإنتاج"), c.BUILT + " – " + tr(c.COUNTRY_EN, c.COUNTRY_AR))
@@ -1014,5 +1014,5 @@ private fun MyCarCard(vm: CarViewModel) {
         )
         Text(tr("Stays on this phone only. Never sent to Claude or anyone.", "يبقى في تيلفونك بس، وما ينرسل لClaude ولا لأي أحد."),
             color = Palette.dim, fontSize = 12.sp)
-    }
+    } }
 }
