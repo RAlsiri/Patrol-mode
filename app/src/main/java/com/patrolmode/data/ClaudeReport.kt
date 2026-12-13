@@ -41,7 +41,7 @@ object ClaudeReport {
         return """
             I need a car diagnosis. $lang
 
-            Car: 2014 Nissan Patrol Y62 (GCC spec), VK56VD 5.6L V8 petrol, 7-speed automatic, 4WD. Used in the UAE (hot climate, desert driving).
+            Car: 2014 Nissan Patrol Y62 (GCC spec, built 2014/04 in Japan), VK56VD 5.6L V8 petrol, 7-speed automatic, 4WD. Tyres 275/60R20 115H, recommended 35 psi front and rear. Used in the UAE (hot climate, desert driving).
             Odometer: ${if (odometer > 0) "$odometer km" else "unknown"}
 
             $codes

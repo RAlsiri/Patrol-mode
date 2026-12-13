@@ -584,6 +584,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
     val data by vm.data.collectAsState()
     Page {
         SectionTitle(tr("Settings", "الإعدادات"))
+        MyCarCard(vm)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("العربية", color = Palette.text, modifier = Modifier.weight(1f), fontSize = 16.sp)
             Switch(checked = ar, onCheckedChange = vm::setArabic)
@@ -669,7 +670,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save (reconnect to apply)", "حفظ (أعد الاتصال للتطبيق)")) }
 
         Spacer(Modifier.height(20.dp))
-        Text("Patrol Mode 0.12.1", color = Palette.dim, fontSize = 12.sp)
+        Text("Patrol Mode 0.12.2", color = Palette.dim, fontSize = 12.sp)
     }
 
     if (showPicker) {
@@ -946,6 +947,7 @@ fun TiresCard(vm: CarViewModel, desert: Boolean = false) {
                     }
                 }
             }
+            Text(tr("Size ", "المقاس ") + com.patrolmode.data.CarProfile.TIRE_SIZE, color = Palette.dim, fontSize = 12.sp)
             if (t == null) {
                 Text(tr("Waiting for tyre sensor data. If your Patrol has tyre sensors (TPMS), we will find them in the car with the Lab.",
                     "ننتظر بيانات حساسات التواير. لو الباترول فيه حساسات تواير (TPMS)، بنحصّلها في السيارة بالمختبر."),
@@ -981,5 +983,36 @@ fun TiresCard(vm: CarViewModel, desert: Boolean = false) {
                 if (sand) Text(tr("Remember to turn this off after you re-inflate.", "لا تنسى تبنّد هالوضع بعد ما تعبّي التواير."), color = Palette.watch, fontSize = 12.sp)
             }
         }
+    }
+}
+
+
+/** The car's details from its door-frame labels, plus the chassis number kept on this phone only. */
+@Composable
+private fun MyCarCard(vm: CarViewModel) {
+    val s = vm.settings
+    val c = com.patrolmode.data.CarProfile
+    var vin by remember { mutableStateOf(s.vin) }
+    Card(Modifier.fillMaxWidth()) {
+        Text(tr("My car", "سيارتي"), color = Palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        @Composable fun line(k: String, v: String) = Row {
+            Text(k, color = Palette.dim, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            Text(v, color = Palette.text, fontSize = 14.sp)
+        }
+        line(tr("Model", "الموديل"), tr(c.MODEL_EN, c.MODEL_AR))
+        line(tr("Built", "سنة وشهر الإنتاج"), c.BUILT + " – " + tr(c.COUNTRY_EN, c.COUNTRY_AR))
+        line(tr("Type", "الصنف"), tr(c.TYPE_EN, c.TYPE_AR))
+        line(tr("Engine", "المكينة"), c.ENGINE)
+        line(tr("Gearbox", "الجير"), tr(c.GEARBOX_EN, c.GEARBOX_AR))
+        line(tr("Tyres", "التواير"), c.TIRE_SIZE)
+        line(tr("Tyre pressure", "هوا التواير"), tr("front & rear ", "قدّام وورا ") + "${c.TIRE_PSI.toInt()} psi (${c.TIRE_KG_CM2} kg/cm²)")
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            vin, { v -> vin = v.uppercase().filter { it.isLetterOrDigit() }.take(17); s.vin = vin },
+            label = { Text(tr("Chassis number (VIN)", "رقم الشاصي (VIN)")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        )
+        Text(tr("Stays on this phone only. Never sent to Claude or anyone.", "يبقى في تيلفونك بس، وما ينرسل لClaude ولا لأي أحد."),
+            color = Palette.dim, fontSize = 12.sp)
     }
 }

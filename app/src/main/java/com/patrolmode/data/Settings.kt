@@ -57,12 +57,17 @@ class Settings(context: Context) {
         set(v) = p.edit().putBoolean("prayerAlerts", v).apply()
 
     /** Recommended pressures (PSI) from the sticker on the driver's door frame. */
+    /** Chassis number typed by the owner. Kept on this phone only; never sent anywhere. */
+    var vin: String
+        get() = p.getString("vin", "") ?: ""
+        set(v) = p.edit().putString("vin", v).apply()
+
     var tireFront: Float
-        get() = p.getFloat("tireFront", 0f)
+        get() = p.getFloat("tireFront", CarProfile.TIRE_PSI)
         set(v) = p.edit().putFloat("tireFront", v).apply()
 
     var tireRear: Float
-        get() = p.getFloat("tireRear", 0f)
+        get() = p.getFloat("tireRear", CarProfile.TIRE_PSI)
         set(v) = p.edit().putFloat("tireRear", v).apply()
 
     /** Show bar instead of PSI. */
