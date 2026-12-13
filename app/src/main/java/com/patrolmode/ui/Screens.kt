@@ -145,7 +145,8 @@ fun DashboardScreen(vm: CarViewModel, openFaults: () -> Unit = {}) {
         // The rest is listed below as "still being found" instead of empty boxes.
         val hide = conn is Conn.On
         val missing = mutableListOf<String>()
-        fun <T> has(v: T?, name: String): Boolean = (v != null || !hide).also { if (!it) missing += name }
+        // All meters stay on screen (as the owner prefers); the ones without data yet are listed below.
+        fun <T> has(v: T?, name: String): Boolean { if (hide && v == null) missing += name; return true }
         val gauges = buildList<@Composable (Modifier) -> Unit> {
             if (has(d?.coolant, tr("engine temp", "حرارة المحرك"))) add { ArcGauge(tr("Engine temp", "حرارة المحرك"), d?.coolant, "°C", 40.0, 130.0, it, warn = 103.0, danger = 110.0) }
             if (has(d?.atf, tr("gearbox temp", "حرارة الجير"))) add { ArcGauge(tr("Gearbox temp", "حرارة الجير"), d?.atf, "°C", 40.0, 140.0, it, warn = 105.0, danger = 120.0) }
@@ -184,8 +185,8 @@ fun DashboardScreen(vm: CarViewModel, openFaults: () -> Unit = {}) {
         )
         if (missing.isNotEmpty()) {
             Text(
-                tr("Your Patrol doesn't send these the standard way, so they're hidden until we find Nissan's own reading: ",
-                    "سيارتك ما ترسل هذي بالطريقة العادية، فمخفية لين نحصّل قراءة نيسان الخاصة فيها: ") + missing.joinToString("، "),
+                tr("Showing -- until we find Nissan's own reading for: ",
+                    "تبين -- لين نحصّل قراءة نيسان الخاصة فيها: ") + missing.joinToString("، "),
                 color = Palette.dim, fontSize = 12.sp,
             )
         }
@@ -670,7 +671,7 @@ fun SettingsScreen(vm: CarViewModel, requestBt: (() -> Unit) -> Unit) {
         }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save (reconnect to apply)", "حفظ (أعد الاتصال للتطبيق)")) }
 
         Spacer(Modifier.height(20.dp))
-        Text("Patrol Mode 0.12.3", color = Palette.dim, fontSize = 12.sp)
+        Text("Patrol Mode 0.12.4", color = Palette.dim, fontSize = 12.sp)
     }
 
     if (showPicker) {
